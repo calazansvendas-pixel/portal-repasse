@@ -28,7 +28,7 @@ import type { UsuarioPainel } from "@/lib/server/usuarios";
 import type { UserProfile } from "@/lib/types";
 import { mascaraCpf, mascaraTelefone } from "@/lib/utils/cadastro";
 import { hojeISO } from "@/lib/utils/dates";
-import { PRACAS_SUGERIDAS } from "@/lib/empreendimentos";
+import { PRACAS_OFICIAIS } from "@/lib/pracas";
 import { useEmpreendimentos } from "@/lib/hooks/useEmpreendimentos";
 import type { Admin } from "./useAdmin";
 import { Botao, Interruptor, PRACAS, Rotulo } from "./ui";
@@ -271,7 +271,7 @@ export function ModalEditarUsuario({
 
         <div className="flex flex-col gap-3 border-t border-border pt-4 dark:border-white/10">
           <p className="text-[11px] text-ink-muted">Onde a pessoa atua (opcional).</p>
-          <Vinculos rotulo="Praças" sugestoes={PRACAS_SUGERIDAS} valor={pracasAtuacao} onChange={setPracasAtuacao} />
+          <Vinculos rotulo="Praças" sugestoes={PRACAS_OFICIAIS} valor={pracasAtuacao} onChange={setPracasAtuacao} />
           <Vinculos
             rotulo="Empreendimentos / Produtos"
             sugestoes={catalogo.ativos}

@@ -55,6 +55,18 @@ conferir(
 const equipe = [{ uid: "b", superiorId: "a" }, { uid: "c", superiorId: "b" }, { uid: "d", superiorId: "x" }];
 conferir("hierarquia por superiorId", [...descendentesDe("a", equipe)].sort().join(",") === "b,c");
 
+const { contaLiberada } = lib("auth/cargos");
+const semConfirmar = { email: "pessoa@exemplo.com", email_verified: false };
+conferir("conta ativa passa sem e-mail verificado", contaLiberada({ role: "analista", ativo: true, status: "ativo" }, semConfirmar));
+conferir("perfil antigo sem status segue passando", contaLiberada({ role: "analista", ativo: true }, semConfirmar));
+conferir(
+  "pendente, pausada e excluída não passam",
+  ["pendente", "pausado", "excluido"].every((status) => !contaLiberada({ role: "gerencia", ativo: true, status }, semConfirmar))
+);
+conferir("ativo false não passa", !contaLiberada({ role: "gerencia", ativo: false, status: "ativo" }, semConfirmar));
+conferir("Dono confirmado não depende do status", contaLiberada({ role: "gerencia", ativo: true, status: "pausado" }, { email: EMAIL_DONO, email_verified: true }));
+conferir("e-mail do Dono sem confirmação não ganha exceção", !contaLiberada({ role: "gerencia", ativo: true, status: "pausado" }, { email: EMAIL_DONO, email_verified: false }));
+
 const { MENUS, menusVisiveis, primeiraRota, menuDaRota, calcularMenus } = lib("auth/menus");
 const dono = { cargo: "dono", role: "gerencia" };
 conferir("menus: Painel do Administrador e 26 Etapas", MENUS.map((m) => m.rota).join(",") === "/painel-administrador,/painel-administrador/26-etapas");

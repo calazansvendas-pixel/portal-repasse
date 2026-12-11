@@ -3,6 +3,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { rotuloDoPerfil, statusDoPerfil } from "@/lib/auth/cargos";
 import { temMenu } from "@/lib/auth/menus";
 import { chaveNome, lerDadosRegra } from "@/lib/etapas/regras";
+import { PRACAS_OFICIAIS } from "@/lib/pracas";
 import { autenticar, type Autenticado } from "@/lib/server/autenticar";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
 import { listarRegras, removerExcecao, salvarRegra } from "@/lib/server/etapas";
@@ -10,8 +11,6 @@ import { lerUsuarios, respostaDeErro } from "@/lib/server/usuarios";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const PRACAS_BASE = ["Serra", "Vila Velha", "Vitória", "Jardim Camburi"];
 
 /** Quem tem o menu "Painel das 26 Etapas": administração, gerência e coordenação. */
 async function autorizar(req: NextRequest): Promise<Autenticado | NextResponse> {
@@ -29,7 +28,7 @@ export async function GET(req: NextRequest) {
     const [regras, usuarios, empreendimentos] = await Promise.all([listarRegras(db), lerUsuarios(), listarEmpreendimentos(db)]);
     const ativos = usuarios.filter((u) => u.ativo === true && statusDoPerfil(u) === "ativo");
     const pracas = new Map<string, string>();
-    for (const nome of [...PRACAS_BASE, ...empreendimentos.map((e) => e.praca), ...ativos.flatMap((u) => u.pracasAtuacao ?? [])]) {
+    for (const nome of [...PRACAS_OFICIAIS, ...empreendimentos.map((e) => e.praca), ...ativos.flatMap((u) => u.pracasAtuacao ?? [])]) {
       const chave = chaveNome(nome ?? "");
       if (chave && !pracas.has(chave)) pracas.set(chave, nome.trim());
     }
@@ -54,7 +53,7 @@ export async function PUT(req: NextRequest) {
     const dados = lerDadosRegra(corpo?.regra);
     if (typeof dados === "string") return NextResponse.json({ erro: dados }, { status: 400 });
     if (dados.colaboradorId) {
-      const pessoa = (await lerUsuarios()).find((u) => u.uid === dados.colaboradorId && u.ativo === true);
+      const pessoa = (await lerUsuarios()).find((u) => u.uid === dados.colaboradorId && u.ativo === true && statusDoPerfil(u) === "ativo");
       if (!pessoa) return NextResponse.json({ erro: "O colaborador escolhido não está ativo." }, { status: 400 });
       dados.colaboradorNome = pessoa.nome;
     }

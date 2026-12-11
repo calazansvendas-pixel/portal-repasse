@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Copy, RotateCcw, Save, Trash2 } from "lucide-react";
 import { Botao, Rotulo } from "@/components/admin/ui";
+import { ModalCopiarMensagem } from "@/components/etapas/ModalCopiarMensagem";
 import { CARGOS_REGRA, ETAPAS_26, etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa, type CargoRegra } from "@/lib/etapas/catalogo";
 import { modosDaEtapa } from "@/lib/etapas/mensagens";
 import { chaveNome, ehGeral, idDaRegra, regraPadrao, type DadosRegra, type Regra } from "@/lib/etapas/regras";
@@ -35,6 +36,7 @@ export function CartaoRegraEtapa({ regra, colaboradores, pracas, produtos, onSal
   const [rascunho, setRascunho] = useState<DadosRegra>(() => dadosDa(regra));
   const [modo, setModo] = useState(modos[0].id);
   const [ocupado, setOcupado] = useState(false);
+  const [copiando, setCopiando] = useState(false);
   const mudar = (campos: Partial<DadosRegra>) => setRascunho((r) => ({ ...r, ...campos }));
   const log = regra.ultimaAlteracao;
   const mensagem = rascunho.mensagens[modo] ?? "";
@@ -56,15 +58,6 @@ export function CartaoRegraEtapa({ regra, colaboradores, pracas, produtos, onSal
   function restaurar() {
     const padrao = regraPadrao(regra.codigo);
     mudar({ acao: padrao.acao, mensagens: padrao.mensagens });
-  }
-
-  async function copiar() {
-    try {
-      await navigator.clipboard.writeText(mensagem);
-      avisar("Mensagem copiada.", 3000, "info");
-    } catch {
-      avisar("Não foi possível copiar. Selecione o texto e copie manualmente.");
-    }
   }
 
   async function remover() {
@@ -221,7 +214,7 @@ export function CartaoRegraEtapa({ regra, colaboradores, pracas, produtos, onSal
         <Botao tom="editar" onClick={restaurar} disabled={ocupado}>
           <RotateCcw size={14} /> Restaurar sugestão IA
         </Botao>
-        <Botao tom="editar" onClick={copiar} disabled={!mensagem}>
+        <Botao tom="editar" onClick={() => setCopiando(true)} disabled={!mensagem}>
           <Copy size={14} /> Copiar Mensagem
         </Botao>
         <Botao tom="verde" onClick={salvar} disabled={ocupado}>
@@ -241,6 +234,16 @@ export function CartaoRegraEtapa({ regra, colaboradores, pracas, produtos, onSal
           </button>
         )}
       </footer>
+
+      {copiando && (
+        <ModalCopiarMensagem
+          codigo={regra.codigo}
+          modelo={mensagem}
+          produtoInicial={rascunho.produto}
+          produtos={produtos}
+          onClose={() => setCopiando(false)}
+        />
+      )}
     </article>
   );
 }

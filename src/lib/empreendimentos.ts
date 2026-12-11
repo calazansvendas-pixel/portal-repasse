@@ -22,8 +22,6 @@ export interface VinculosEmpreendimento {
 
 export type EmpreendimentoComVinculos = Empreendimento & { vinculos?: VinculosEmpreendimento };
 
-export const PRACAS_SUGERIDAS = ["Vila Velha", "Serra", "Jardim Camburi", "Morada Vitória"];
-
 export const LIMITE_NOME = 80;
 
 export const limparNomeEmpreendimento = (nome: string) => nome.replace(/\s+/g, " ").trim().slice(0, LIMITE_NOME);

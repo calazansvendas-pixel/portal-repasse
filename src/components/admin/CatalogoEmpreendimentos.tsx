@@ -4,13 +4,13 @@ import { useState, type FormEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { useEmpreendimentos } from "@/lib/hooks/useEmpreendimentos";
-import { PRACAS_SUGERIDAS } from "@/lib/empreendimentos";
+import { PRACAS_OFICIAIS } from "@/lib/pracas";
 import { LIMITE_NOME, type EmpreendimentoComVinculos } from "@/lib/empreendimentos";
 import { cn } from "@/lib/utils/cn";
 import { Botao, Interruptor, Rotulo } from "./ui";
 
 function opcoesDePraca(salva: string) {
-  return !salva || PRACAS_SUGERIDAS.includes(salva) ? PRACAS_SUGERIDAS : [salva, ...PRACAS_SUGERIDAS];
+  return !salva || PRACAS_OFICIAIS.includes(salva) ? PRACAS_OFICIAIS : [salva, ...PRACAS_OFICIAIS];
 }
 
 export function CatalogoEmpreendimentos() {
@@ -52,7 +52,7 @@ export function CatalogoEmpreendimentos() {
           <Rotulo>Praça padrão (opcional)</Rotulo>
           <select className="input-field" value={praca} onChange={(e) => setPraca(e.target.value)}>
             <option value="">Sem praça</option>
-            {PRACAS_SUGERIDAS.map((p) => (
+            {PRACAS_OFICIAIS.map((p) => (
               <option key={p}>{p}</option>
             ))}
           </select>

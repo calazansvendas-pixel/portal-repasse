@@ -84,6 +84,19 @@ export const MENSAGEM_STATUS: Record<Exclude<StatusConta, "ativo">, { titulo: st
 export const EMAIL_DONO = "calazansvendas@gmail.com";
 export const NOME_DONO = "Rafael Calazans";
 
+/**
+ * Pode usar a API: tem perfil, está `ativo` e com status "ativo" (conta pendente, pausada ou excluída
+ * não passa). O Dono, com o e-mail confirmado no login, não depende do status.
+ */
+export function contaLiberada(
+  perfil: { role?: Role | null; ativo?: boolean | null; status?: StatusConta | null } | undefined,
+  login: { email?: string; email_verified?: boolean }
+): boolean {
+  if (!perfil?.role || perfil.ativo !== true) return false;
+  const dono = login.email_verified === true && login.email?.toLowerCase() === EMAIL_DONO;
+  return dono || statusDoPerfil(perfil) === "ativo";
+}
+
 /** Papéis que o Dono do aplicativo exerce junto com o próprio cargo, num único cadastro. */
 const ACUMULADOS_DO_DONO: CargoId[] = ["administrador", "gerente_vendas_externo"];
 

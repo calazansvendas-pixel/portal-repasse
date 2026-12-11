@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
+import { contaLiberada } from "@/lib/auth/cargos";
 import type { Role, UserProfile } from "@/lib/types";
 
 export interface Autenticado {
@@ -21,8 +22,8 @@ export async function autenticar(req: NextRequest): Promise<Autenticado | NextRe
 
   const userSnap = await getAdminDb().collection("users").doc(decoded.uid).get();
   const perfil = userSnap.data() as Omit<UserProfile, "uid"> | undefined;
-  // Mesmo rigor do firestore.rules: só `ativo === true` passa (campo ausente ou false = sem acesso).
-  if (!perfil?.role || perfil.ativo !== true) {
+  // Mesmo critério da tela: `ativo === true` e status "ativo" (perfil antigo sem status segue valendo).
+  if (!perfil?.role || !contaLiberada(perfil, decoded)) {
     return NextResponse.json({ erro: "Usuário sem perfil ativo." }, { status: 403 });
   }
   return { uid: decoded.uid, role: perfil.role, nome: perfil.nome ?? null, perfil: { ...perfil, uid: decoded.uid } };
