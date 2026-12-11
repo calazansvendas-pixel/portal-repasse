@@ -1,10 +1,10 @@
 // Regras das 26 etapas no Firestore. Só o servidor (Admin SDK) lê e grava; cada gravação acrescenta
 // um registro em configuracoes_etapas/{id}/historico, que nunca é alterado nem apagado.
 import type { Firestore } from "firebase-admin/firestore";
-import { COLECAO_REGRAS, ehGeral, idDaRegra, regraPadrao, resumirMudancas, type DadosRegra, type Regra } from "@/lib/etapas/regras";
+import { COLECAO_REGRAS, MENSAGEM_CONFLITO, ehGeral, idDaRegra, regraPadrao, resumirMudancas, type DadosRegra, type Regra } from "@/lib/etapas/regras";
 
 type Autor = { uid: string; nome: string | null };
-export type Falha = { erro: string; status: number };
+export type Falha = { erro: string; status: number; conflito?: true };
 
 export async function listarRegras(db: Firestore): Promise<Regra[]> {
   const snap = await db.collection(COLECAO_REGRAS).get();
@@ -12,12 +12,20 @@ export async function listarRegras(db: Firestore): Promise<Regra[]> {
 }
 
 /**
- * Grava um card. `idOriginal` é a regra que estava na tela:
+ * Grava um card. `idOriginal` é a regra que estava na tela e `versaoEsperada` é a data da última
+ * alteração que ela mostrava (null = nunca salva):
+ *  - se a regra gravada mudou ou foi removida desde então, nada é salvo (conflito);
  *  - card geral com praça/produto escolhidos cria uma exceção e deixa a geral como está;
  *  - exceção que mudou de escopo é movida;
  *  - nunca sobrescreve outra regra que já ocupe o escopo escolhido.
  */
-export async function salvarRegra(db: Firestore, dados: DadosRegra, idOriginal: string, autor: Autor): Promise<Regra | Falha> {
+export async function salvarRegra(
+  db: Firestore,
+  dados: DadosRegra,
+  idOriginal: string,
+  versaoEsperada: string | null,
+  autor: Autor
+): Promise<Regra | Falha> {
   const id = idDaRegra(dados.codigo, dados.praca, dados.produto);
   const colecao = db.collection(COLECAO_REGRAS);
   const alvo = colecao.doc(id);
@@ -27,6 +35,14 @@ export async function salvarRegra(db: Firestore, dados: DadosRegra, idOriginal: 
 
   return db.runTransaction(async (t) => {
     const [snapAlvo, snapOriginal] = await Promise.all([t.get(alvo), original ? t.get(original) : null]);
+    // Documento do card que estava na tela. Card geral que vira exceção não altera nenhum já salvo.
+    const naTela = idOriginal === id ? snapAlvo : snapOriginal;
+    if (naTela?.exists) {
+      const salvo = naTela.data()!;
+      if (salvo.removida === true || (salvo.ultimaAlteracao?.em ?? null) !== versaoEsperada) {
+        return { erro: MENSAGEM_CONFLITO, status: 409, conflito: true as const };
+      }
+    }
     const existente = snapAlvo.exists && snapAlvo.data()!.removida !== true ? (snapAlvo.data() as Regra) : null;
     if (existente && idOriginal !== id) return { erro: "Já existe uma regra para essa etapa, praça e produto. Edite o card dela.", status: 409 };
 

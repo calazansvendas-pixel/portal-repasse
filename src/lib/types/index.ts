@@ -6,15 +6,13 @@ import type { MapaMenus, MenusParciais } from "@/lib/auth/menus";
 // UserProfile.cargo (ver lib/auth/cargos.ts).
 export type Role = "gerencia" | "coordenador" | "analista" | "assistente" | "corretor";
 
-export type Assistente = "layza" | "eliane" | "catharina";
-
 export interface UserProfile {
   uid: string;
   nome: string;
   email: string;
   role: Role;
-  // Preenchido apenas para role === "assistente": a praça da pessoa.
-  praca?: Assistente;
+  // Preenchido apenas para role === "assistente": uma das PRACAS_OFICIAIS (lib/pracas.ts).
+  praca?: string;
   ativo: boolean;
   criadoEm: string; // ISO date
   // Campos da padronização Morar — todos opcionais: perfis antigos não os têm. Cadastros ainda
@@ -45,11 +43,5 @@ export const ROLE_LABEL: Record<Role, string> = {
   analista: "Analista",
   assistente: "Assistente Regional",
   corretor: "Corretor",
-};
-
-export const ASSISTENTE_LABEL: Record<Assistente, string> = {
-  layza: "Layza (Serra)",
-  eliane: "Eliane (Vila Velha)",
-  catharina: "Catharina (Fátima e Camburi)",
 };
 

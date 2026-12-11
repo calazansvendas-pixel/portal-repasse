@@ -49,7 +49,16 @@ export async function PUT(req: NextRequest) {
   try {
     const auth = await autorizar(req);
     if (auth instanceof NextResponse) return auth;
-    const corpo = (await req.json().catch(() => null)) as { regra?: unknown; idOriginal?: unknown } | null;
+    const corpo = (await req.json().catch(() => null)) as {
+      regra?: unknown;
+      idOriginal?: unknown;
+      ultimaAlteracaoEmEsperada?: unknown;
+    } | null;
+    const versao = corpo?.ultimaAlteracaoEmEsperada;
+    // Obrigatório (null = card nunca salvo): sem ele não há como saber se alguém salvou antes.
+    if (versao !== null && typeof versao !== "string") {
+      return NextResponse.json({ erro: "Esta tela está desatualizada. Atualize a página antes de salvar." }, { status: 400 });
+    }
     const dados = lerDadosRegra(corpo?.regra);
     if (typeof dados === "string") return NextResponse.json({ erro: dados }, { status: 400 });
     if (dados.colaboradorId) {
@@ -58,8 +67,10 @@ export async function PUT(req: NextRequest) {
       dados.colaboradorNome = pessoa.nome;
     }
     const idOriginal = typeof corpo?.idOriginal === "string" && !corpo.idOriginal.includes("/") ? corpo.idOriginal : dados.codigo;
-    const resultado = await salvarRegra(getAdminDb(), dados, idOriginal, auth);
-    if ("erro" in resultado) return NextResponse.json({ erro: resultado.erro }, { status: resultado.status });
+    const resultado = await salvarRegra(getAdminDb(), dados, idOriginal, versao, auth);
+    if ("erro" in resultado) {
+      return NextResponse.json({ erro: resultado.erro, conflito: resultado.conflito }, { status: resultado.status });
+    }
     return NextResponse.json({ regra: resultado });
   } catch (error) {
     return respostaDeErro("etapas/PUT", error);

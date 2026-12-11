@@ -7,7 +7,8 @@ import { ChevronLeft, ChevronRight, ListChecks, ShieldCheck } from "lucide-react
 import { nomeDoCargo } from "@/lib/auth/cargos";
 import { menuDaRota, menusVisiveis, type MenuId } from "@/lib/auth/menus";
 import type { UserProfile } from "@/lib/types";
-import { ROLE_LABEL, ASSISTENTE_LABEL } from "@/lib/types";
+import { ROLE_LABEL } from "@/lib/types";
+import { ehPracaOficial } from "@/lib/pracas";
 import { cn } from "@/lib/utils/cn";
 
 const CHAVE_RECOLHIDA = "sidebar-recolhida";
@@ -45,8 +46,8 @@ export function Sidebar({ profile }: { profile: UserProfile }) {
 
   const cargo = nomeDoCargo(profile.cargo);
   const subtitulo =
-    profile.role === "assistente" && profile.praca
-      ? [cargo, ASSISTENTE_LABEL[profile.praca]].filter(Boolean).join(" · ")
+    profile.role === "assistente" && ehPracaOficial(profile.praca)
+      ? [cargo ?? ROLE_LABEL[profile.role], profile.praca].join(" · ")
       : cargo ?? ROLE_LABEL[profile.role];
 
   return (

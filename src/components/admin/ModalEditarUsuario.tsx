@@ -23,15 +23,15 @@ import {
   temMenu,
   type MenusParciais,
 } from "@/lib/auth/menus";
-import { ASSISTENTE_LABEL, ROLE_LABEL } from "@/lib/types";
+import { ROLE_LABEL } from "@/lib/types";
 import type { UsuarioPainel } from "@/lib/server/usuarios";
 import type { UserProfile } from "@/lib/types";
 import { mascaraCpf, mascaraTelefone } from "@/lib/utils/cadastro";
 import { hojeISO } from "@/lib/utils/dates";
-import { PRACAS_OFICIAIS } from "@/lib/pracas";
+import { PRACAS_OFICIAIS, ehPracaOficial } from "@/lib/pracas";
 import { useEmpreendimentos } from "@/lib/hooks/useEmpreendimentos";
 import type { Admin } from "./useAdmin";
-import { Botao, Interruptor, PRACAS, Rotulo } from "./ui";
+import { Botao, Interruptor, Rotulo } from "./ui";
 
 /** Marca as opções da lista. Sem `aviso`, dá para incluir um nome que não está nela. */
 function Vinculos({
@@ -122,7 +122,8 @@ export function ModalEditarUsuario({
     creci: usuario.creci ?? "",
   });
   const [cargo, setCargo] = useState<string>(usuario.cargo ?? "");
-  const [praca, setPraca] = useState<string>(usuario.praca ?? "");
+  // Valor antigo (anterior à lista oficial) abre em branco, para escolher a praça certa.
+  const [praca, setPraca] = useState<string>(ehPracaOficial(usuario.praca) ? usuario.praca : "");
   const [superiorId, setSuperiorId] = useState(usuario.superiorId ?? "");
   const [pracasAtuacao, setPracasAtuacao] = useState(usuario.pracasAtuacao ?? []);
   const [produtosAtuacao, setProdutosAtuacao] = useState(usuario.produtosAtuacao ?? []);
@@ -250,9 +251,9 @@ export function ModalEditarUsuario({
               <Rotulo>Praça *</Rotulo>
               <select className="input-field" value={praca} disabled={proprio} onChange={(e) => setPraca(e.target.value)}>
                 <option value="">Selecione a praça</option>
-                {PRACAS.map((p) => (
+                {PRACAS_OFICIAIS.map((p) => (
                   <option key={p} value={p}>
-                    {ASSISTENTE_LABEL[p]}
+                    {p}
                   </option>
                 ))}
               </select>

@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { Copy, RotateCcw, Save, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Copy, RefreshCw, RotateCcw, Save, Trash2 } from "lucide-react";
 import { Botao, Rotulo } from "@/components/admin/ui";
 import { ModalCopiarMensagem } from "@/components/etapas/ModalCopiarMensagem";
 import { CARGOS_REGRA, ETAPAS_26, etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa, type CargoRegra } from "@/lib/etapas/catalogo";
 import { modosDaEtapa } from "@/lib/etapas/mensagens";
-import { chaveNome, ehGeral, idDaRegra, regraPadrao, type DadosRegra, type Regra } from "@/lib/etapas/regras";
-import type { Colaborador } from "@/lib/hooks/useRegrasEtapas";
+import { MENSAGEM_CONFLITO, chaveNome, ehGeral, idDaRegra, montarPainel, regraPadrao, type DadosRegra, type Regra } from "@/lib/etapas/regras";
+import type { Colaborador, ResultadoSalvar } from "@/lib/hooks/useRegrasEtapas";
 import { avisar } from "@/lib/store/avisos";
 import { formatDateTimeBR } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils/cn";
@@ -20,39 +20,83 @@ interface Props {
   colaboradores: Colaborador[];
   pracas: string[];
   produtos: string[];
-  onSalvar: (dados: DadosRegra, idOriginal: string) => Promise<string | null>;
+  onSalvar: (dados: DadosRegra, idOriginal: string, versaoEsperada: string | null) => Promise<ResultadoSalvar>;
   onRemover: (id: string) => Promise<string | null>;
+  onRecarregar: () => Promise<Regra[] | null>;
 }
 
 const dadosDa = ({ id: _id, ultimaAlteracao: _log, ...dados }: Regra): DadosRegra => dados;
+const versaoDa = (r: Regra) => r.ultimaAlteracao?.em ?? "";
 
 /** Mantém na lista o valor gravado mesmo que ele tenha saído do cadastro. */
 const comAtual = (opcoes: string[], atual: string) =>
   atual && !opcoes.some((o) => chaveNome(o) === chaveNome(atual)) ? [...opcoes, atual] : opcoes;
 
-export function CartaoRegraEtapa({ regra, colaboradores, pracas, produtos, onSalvar, onRemover }: Props) {
+export function CartaoRegraEtapa({ regra, colaboradores, pracas, produtos, onSalvar, onRemover, onRecarregar }: Props) {
   const etapa = etapaDoCatalogo(regra.codigo)!;
   const modos = modosDaEtapa(regra.codigo);
+  // `base` é a versão gravada sobre a qual o rascunho foi escrito; `regra` é a última que chegou.
+  const [base, setBase] = useState(regra);
   const [rascunho, setRascunho] = useState<DadosRegra>(() => dadosDa(regra));
+  const [conflito, setConflito] = useState<string | null>(null);
   const [modo, setModo] = useState(modos[0].id);
   const [ocupado, setOcupado] = useState(false);
   const [copiando, setCopiando] = useState(false);
   const mudar = (campos: Partial<DadosRegra>) => setRascunho((r) => ({ ...r, ...campos }));
-  const log = regra.ultimaAlteracao;
+  const log = base.ultimaAlteracao;
   const mensagem = rascunho.mensagens[modo] ?? "";
 
   const idDestino = idDaRegra(rascunho.codigo, rascunho.praca, rascunho.produto);
-  const mudouEscopo = idDestino !== regra.id;
-  const alterado = JSON.stringify(rascunho) !== JSON.stringify(dadosDa(regra));
+  const mudouEscopo = idDestino !== base.id;
+  const alterado = JSON.stringify(rascunho) !== JSON.stringify(dadosDa(base));
+  const chegouMaisNova = versaoDa(regra) > versaoDa(base);
+  const alertaDeConflito = conflito ?? (chegouMaisNova && alterado && !ocupado ? MENSAGEM_CONFLITO : null);
+
+  function adotar(nova: Regra) {
+    setBase(nova);
+    setRascunho(dadosDa(nova));
+    setConflito(null);
+  }
+
+  // Sem nada digitado, o card acompanha o que outra pessoa salvou; com rascunho, só avisa.
+  useEffect(() => {
+    if (!chegouMaisNova || alterado || ocupado) return;
+    setBase(regra);
+    setRascunho(dadosDa(regra));
+    setConflito(null);
+  }, [regra, chegouMaisNova, alterado, ocupado]);
+
+  // Fechar ou recarregar a aba com texto não salvo pede confirmação do navegador.
+  useEffect(() => {
+    if (!alterado) return;
+    const confirmarSaida = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", confirmarSaida);
+    return () => window.removeEventListener("beforeunload", confirmarSaida);
+  }, [alterado]);
 
   async function salvar() {
     setOcupado(true);
-    const erro = await onSalvar(rascunho, regra.id);
+    const resultado = await onSalvar(rascunho, base.id, base.ultimaAlteracao?.em ?? null);
     setOcupado(false);
-    if (erro) return avisar(erro);
-    avisar(`Regra da etapa ${regra.codigo} salva.`, 4000, "info");
+    if ("erro" in resultado) return resultado.conflito ? setConflito(resultado.erro) : avisar(resultado.erro);
+    avisar(`Regra da etapa ${base.codigo} salva.`, 4000, "info");
+    if (resultado.regra.id === base.id) adotar(resultado.regra);
     // A regra geral continua como estava quando o salvamento criou uma exceção.
-    if (mudouEscopo && ehGeral(regra)) setRascunho(dadosDa(regra));
+    else if (ehGeral(base)) adotar(base);
+  }
+
+  async function recarregarVersao() {
+    if (alterado && !window.confirm("O que você digitou neste card será substituído pela versão salva. Continuar?")) return;
+    setOcupado(true);
+    const lista = await onRecarregar();
+    setOcupado(false);
+    if (!lista) return avisar("Não foi possível recarregar. Tente novamente.");
+    // Uma exceção que a outra pessoa removeu some da lista, e o card sai da tela sozinho.
+    const atual = montarPainel(lista).find((r) => r.id === base.id);
+    if (atual) adotar(atual);
   }
 
   function restaurar() {
@@ -208,6 +252,15 @@ export function CartaoRegraEtapa({ regra, colaboradores, pracas, produtos, onSal
           />
         </div>
       </div>
+
+      {alertaDeConflito && (
+        <div role="alert" className="flex flex-col items-start gap-2 rounded-md border border-status-danger/30 bg-status-danger/10 p-3 text-xs text-status-danger sm:flex-row sm:items-center sm:justify-between">
+          <p>{alertaDeConflito} O seu texto continua no card: copie o que quiser aproveitar antes de recarregar.</p>
+          <Botao tom="editar" onClick={recarregarVersao} disabled={ocupado} className="shrink-0">
+            <RefreshCw size={14} /> Recarregar versão atual
+          </Botao>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         {alterado && <span className="mr-auto text-xs font-semibold text-status-warning">Alterações não salvas</span>}

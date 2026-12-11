@@ -35,7 +35,7 @@ function passa(r: Regra, f: typeof SEM_FILTRO): boolean {
 }
 
 export function PainelControle26Etapas() {
-  const { regras, colaboradores, pracas, carregando, erro, salvar, remover } = useRegrasEtapas();
+  const { regras, colaboradores, pracas, carregando, erro, recarregar, salvar, remover } = useRegrasEtapas();
   const { ativos: produtos } = useEmpreendimentos();
   const [filtro, setFiltro] = useState(SEM_FILTRO);
   const mudar = (campos: Partial<typeof SEM_FILTRO>) => setFiltro((f) => ({ ...f, ...campos }));
@@ -102,10 +102,17 @@ export function PainelControle26Etapas() {
 
       {visiveis.size === 0 && <p className="p-6 text-center text-sm text-ink-muted">Nenhuma regra com esse filtro.</p>}
       {cards.map((r) => (
-        // Escondido em vez de desmontado: filtrar não descarta o que está sendo digitado. A chave
-        // muda quando a regra é salva, e o card relê o que ficou gravado.
-        <div key={`${r.id}:${r.ultimaAlteracao?.em ?? ""}`} className={cn(!visiveis.has(r.id) && "hidden")}>
-          <CartaoRegraEtapa regra={r} colaboradores={colaboradores} pracas={pracas} produtos={produtos} onSalvar={salvar} onRemover={remover} />
+        // Escondido em vez de desmontado: filtrar não descarta o que está sendo digitado.
+        <div key={r.id} className={cn(!visiveis.has(r.id) && "hidden")}>
+          <CartaoRegraEtapa
+            regra={r}
+            colaboradores={colaboradores}
+            pracas={pracas}
+            produtos={produtos}
+            onSalvar={salvar}
+            onRemover={remover}
+            onRecarregar={recarregar}
+          />
         </div>
       ))}
     </div>

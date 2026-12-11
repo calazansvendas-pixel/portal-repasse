@@ -2,12 +2,8 @@
 
 import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { ASSISTENTE_LABEL } from "@/lib/types";
-import type { Assistente } from "@/lib/types";
 import type { StatusConta } from "@/lib/auth/cargos";
 import { cn } from "@/lib/utils/cn";
-
-export const PRACAS = Object.keys(ASSISTENTE_LABEL) as Assistente[];
 
 /** Cartão que abre e fecha. `forcarAberto` (busca ativa) ignora o estado recolhido. */
 export function Secao({

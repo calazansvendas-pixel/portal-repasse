@@ -5,12 +5,12 @@ import { Check, Eye, X } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { travaDoAlvo, travaDoCargo } from "@/lib/auth/acoesUsuario";
 import { CARGOS, nomeDoCargo, roleDoCargo, type CargoId } from "@/lib/auth/cargos";
-import { ASSISTENTE_LABEL } from "@/lib/types";
+import { PRACAS_OFICIAIS } from "@/lib/pracas";
 import type { UsuarioPainel } from "@/lib/server/usuarios";
 import type { UserProfile } from "@/lib/types";
 import { formatDateBR, formatDateTimeBR } from "@/lib/utils/dates";
 import type { Admin } from "./useAdmin";
-import { Botao, PRACAS, Rotulo } from "./ui";
+import { Botao, Rotulo } from "./ui";
 
 interface Escolha {
   cargo: string;
@@ -41,9 +41,9 @@ function SeletoresAprovacao({ eu, escolha, onChange }: { eu: UserProfile; escolh
             <option value="" disabled>
               Selecione a praça
             </option>
-            {PRACAS.map((p) => (
+            {PRACAS_OFICIAIS.map((p) => (
               <option key={p} value={p}>
-                {ASSISTENTE_LABEL[p]}
+                {p}
               </option>
             ))}
           </select>

@@ -7,6 +7,8 @@ import { normalize } from "@/lib/utils/texto";
 
 export const COLECAO_REGRAS = "configuracoes_etapas";
 export const LIMITE_TEXTO = 4000;
+export const MENSAGEM_CONFLITO =
+  "Esta etapa foi alterada por outro gestor enquanto você editava. Atualize a página para ver a versão mais recente antes de salvar.";
 
 export interface DadosRegra {
   codigo: string;

@@ -8,7 +8,6 @@ import { CARGOS, cargosAcumulados, statusDoPerfil, temPermissao, type StatusCont
 import { ParametrosComerciais } from "@/components/admin/ParametrosComerciais";
 import { CatalogoEmpreendimentos } from "@/components/admin/CatalogoEmpreendimentos";
 import { temMenu } from "@/lib/auth/menus";
-import { AbasAdmin } from "@/components/admin/AbasAdmin";
 import { Topbar } from "@/components/layout/Topbar";
 import { useAdmin } from "@/components/admin/useAdmin";
 import { Pendentes } from "@/components/admin/Pendentes";
@@ -73,7 +72,6 @@ export default function PainelAdministradorPage() {
   return (
     <div className="flex flex-col gap-4">
       <Topbar titulo="Painel do Administrador" />
-      <AbasAdmin />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-ink-secondary dark:text-white/60">
           Aprovações, cargos, status das contas e permissões de cada colaborador.

@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "provisionar:dono": "node scripts/provisionar-dono.mjs",
     "testar": "node scripts/testar-base.mjs",
+    "migrar:pracas": "node scripts/migrar-pracas-assistentes.mjs",
     "deploy:rules": "node scripts/deploy-firestore-rules.mjs",
     "deploy:indexes": "node scripts/deploy-firestore-indexes.mjs"
   },

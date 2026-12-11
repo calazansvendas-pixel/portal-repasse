@@ -1,7 +1,8 @@
 // Regras das ações do Painel do Administrador. Módulo puro: recebe quem age, o alvo e a lista de
 // perfis e devolve o que gravar (ou o motivo da recusa). A rota de API aplica; a tela usa as mesmas
 // travas para desabilitar botões.
-import type { Assistente, UserProfile } from "@/lib/types";
+import type { UserProfile } from "@/lib/types";
+import { ehPracaOficial } from "@/lib/pracas";
 import {
   PERMISSOES,
   calcularPermissoes,
@@ -45,7 +46,6 @@ export interface Plano {
 
 export type Resultado = { ok: true; plano: Plano } | { ok: false; erro: string; status: number };
 
-const PRACAS: Assistente[] = ["layza", "eliane", "catharina"];
 const PROTEGIDOS = ["dono", "administrador"];
 
 /** Quem enxerga a base inteira; os demais gestores veem a própria árvore e os cadastros pendentes. */
@@ -111,7 +111,7 @@ function camposDoCargo(cargo: string, praca: string | null | undefined): Record<
   if (!ehCargo(cargo)) return "Cargo inválido.";
   const role = roleDoCargo(cargo);
   if (role !== "assistente") return { cargo, role, praca: null };
-  if (!PRACAS.includes(praca as Assistente)) return "Escolha a praça deste assistente.";
+  if (!ehPracaOficial(praca)) return "Escolha a praça deste assistente.";
   return { cargo, role, praca };
 }
 
@@ -246,7 +246,7 @@ export function planejarAcao(
           Object.assign(perfil, campos);
         } else {
           // Legado ainda não reclassificado: só a praça do assistente pode mudar.
-          if (alvo.role !== "assistente" || !PRACAS.includes(acao.praca as Assistente)) {
+          if (alvo.role !== "assistente" || !ehPracaOficial(acao.praca)) {
             return falha("Escolha um cargo oficial para alterar a praça.", 400);
           }
           perfil.praca = acao.praca;

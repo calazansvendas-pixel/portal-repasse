@@ -157,5 +157,52 @@ console.error = registrar;
 conferir("erro 500 devolve mensagem genérica", resposta.status === 500 && !JSON.stringify(await resposta.json()).includes("detalhe-secreto"));
 conferir("detalhe técnico fica no log do servidor", noLog.includes("detalhe-secreto"));
 
+// ---------------------------------------------------------------------------- edição simultânea
+const { salvarRegra } = lib("server/etapas");
+/** Firestore de mentira, em memória: só o que salvarRegra usa. */
+function bancoFalso() {
+  const docs = new Map();
+  const ref = (id) => ({ id, collection: () => ({ doc: () => ({ id: `${id}/historico` }) }) });
+  return {
+    docs,
+    collection: () => ({ doc: ref }),
+    runTransaction: (fn) =>
+      fn({
+        get: async (r) => ({ exists: docs.has(r.id), data: () => docs.get(r.id) }),
+        set: (r, dados, op) => docs.set(r.id, op?.merge ? { ...docs.get(r.id), ...dados } : dados),
+        create: () => {},
+      }),
+  };
+}
+const banco = bancoFalso();
+const autor = { uid: "u", nome: "Gestor" };
+const dadosDe = (extra) => ({ ...regraPadrao("2.05"), acao: "texto", ...extra });
+const salvar = (versao, extra = {}, idOriginal = "2.05") => salvarRegra(banco, dadosDe(extra), idOriginal, versao, autor);
+const primeira = await salvar(null);
+conferir("card nunca salvo grava com versão nula", !primeira.erro && banco.docs.has("2.05"));
+const atrasado = await salvar(null, { acao: "de outro gestor" });
+conferir("quem abriu antes da gravação recebe conflito 409", atrasado.status === 409 && atrasado.conflito === true);
+conferir("conflito não grava nada", banco.docs.get("2.05").acao === "texto");
+await new Promise((r) => setTimeout(r, 5));
+const segunda = await salvar(primeira.ultimaAlteracao.em, { acao: "novo" });
+conferir("versão atual grava", !segunda.erro && banco.docs.get("2.05").acao === "novo");
+conferir("versão antiga volta a dar conflito", (await salvar(primeira.ultimaAlteracao.em)).conflito === true);
+const excecao = await salvar(primeira.ultimaAlteracao.em, { praca: "Serra" });
+conferir("criar exceção não depende da versão da regra geral", !excecao.erro);
+banco.docs.set(excecao.id, { ...banco.docs.get(excecao.id), removida: true });
+conferir(
+  "exceção removida por outra pessoa não renasce",
+  (await salvar(excecao.ultimaAlteracao.em, { praca: "Serra" }, excecao.id)).conflito === true
+);
+
+// ---------------------------------------------------------------------------- praça do assistente
+const { PRACAS_OFICIAIS } = lib("pracas");
+const novato = { uid: "n", status: "pendente", ativo: false, nome: "n", email: "n@exemplo.com" };
+const aprovar = (praca) => planejarAcao(contas[0], novato, [...contas, novato], { tipo: "aprovar", cargo: "assistente_vendas", praca }, {}, "2026-01-01");
+conferir("assistente aceita todas as praças oficiais, inclusive Vitória", PRACAS_OFICIAIS.includes("Vitória") && PRACAS_OFICIAIS.every((p) => aprovar(p).ok));
+conferir("nome de pessoa não é mais praça", ["layza", "eliane", "catharina", ""].every((p) => !aprovar(p).ok));
+const destinos = [...fs.readFileSync(path.join(raiz, "scripts/migrar-pracas-assistentes.mjs"), "utf8").matchAll(/^  (layza|eliane|catharina): "([^"]+)",$/gm)];
+conferir("migração só aponta para praças oficiais", destinos.length === 3 && destinos.every((d) => PRACAS_OFICIAIS.includes(d[2])));
+
 console.log(falhas ? `${falhas} FALHA(S) de ${total}` : `TUDO OK (${total} verificações)`);
 process.exit(falhas ? 1 : 0);
