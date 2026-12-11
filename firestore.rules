@@ -20,17 +20,6 @@ service cloud.firestore {
       return meuPerfil().get('ativo', false) == true;
     }
 
-    function papelGestor() {
-      // gerencia, coordenador e analista enxergam a operação inteira (cada um dentro
-      // do seu próprio escopo de telas — a UI já filtra o que cada um pode ver).
-      return logado() && perfilAtivo() && minhaRole() in ['gerencia', 'coordenador', 'analista'];
-    }
-
-    function souGerencia() {
-      // Exclusão de importação (snapshot + tarefas + resumo) é ação exclusiva da Gerência.
-      return logado() && perfilAtivo() && minhaRole() == 'gerencia';
-    }
-
     // Permissão individual gravada pelo Painel do Administrador (users/{uid}.permissoesEfetivas).
     // Perfis sem o campo mantêm o comportamento anterior: só a Gerência tem a permissão.
     function temPermissao(chave) {
@@ -46,37 +35,26 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // --- registros (+ snapshots): importados/atualizados só pelo motor de auditoria
-    // (API route com Admin SDK). Leitura para quem acompanha a operação completa. ---
-    match /registros/{numero} {
-      allow read: if papelGestor();
-      allow create, update: if false;
-      allow delete: if souGerencia(); // exclusão de importação — ver /api/importacoes/[id]
-
-      match /snapshots/{importacaoId} {
-        allow read: if papelGestor();
-        allow create, update: if false; // só o motor de auditoria (Admin SDK) grava snapshots
-        allow delete: if souGerencia(); // exclusão de importação — ver /api/importacoes/[id]
-      }
+    // --- Sistema antigo (importação de planilha, auditoria e quadros de tarefas): nenhuma tela usa
+    // mais. Fechado para o navegador, inclusive subcoleções; os dados só pelo Admin SDK. ---
+    match /registros/{documento=**} {
+      allow read, write: if false;
     }
 
-    // --- importacoes: histórico de uploads. Leitura para gestores; exclusão só Gerência. ---
-    match /importacoes/{importacaoId} {
-      allow read: if papelGestor();
-      allow create, update: if false;
-      allow delete: if souGerencia();
+    match /importacoes/{documento=**} {
+      allow read, write: if false;
     }
 
-    // --- notificacoes: alertas de falha de auditoria. ---
-    match /notificacoes/{notifId} {
-      allow read: if papelGestor();
-      allow write: if false;
+    match /tarefas/{documento=**} {
+      allow read, write: if false;
     }
 
-    // --- regras_auditoria: Motor de Regras Dinâmicas (No-Code). Exige a permissão
-    // "editarMotorRegras" (por padrão, a Gerência). ---
-    match /regras_auditoria/{regraId} {
-      allow read, write: if temPermissao('editarMotorRegras');
+    match /notificacoes/{documento=**} {
+      allow read, write: if false;
+    }
+
+    match /regras_auditoria/{documento=**} {
+      allow read, write: if false;
     }
 
     // --- configuracoes: ajustes operacionais (ex.: mapeamento de praças). Leitura para
@@ -96,51 +74,6 @@ service cloud.firestore {
 
     match /checklists_clientes/{numero} {
       allow read, write: if false;
-    }
-
-    // --- tarefas: o campo "praca" guarda o Quadro (regional OU "coordenador"/"analista"
-    // nativo). Cada um só marca/desmarca o checkbox no PRÓPRIO quadro — assistente na sua
-    // praça, Coordenador em "coordenador", Analista em "analista". Gerência só observa. ---
-    function meuQuadro() {
-      return minhaRole() == 'assistente' ? meuPerfil().praca : minhaRole();
-    }
-
-    function souDonoDoQuadro(quadroDaTarefa) {
-      return perfilAtivo() && minhaRole() in ['assistente', 'coordenador', 'analista'] && quadroDaTarefa == meuQuadro();
-    }
-
-    match /tarefas/{tarefaId} {
-      allow read: if papelGestor() || (logado() && souDonoDoQuadro(resource.data.praca));
-
-      allow create: if false; // só o motor de auditoria cria tarefas
-      allow delete: if souGerencia(); // exclusão de importação — ver /api/importacoes/[id]
-
-      // Gerência (God Mode): controle absoluto — edita, alterna status e apaga qualquer tarefa.
-      // Dono do quadro: conclui/desfaz a própria tarefa (nota de conclusão e, nas agregadas,
-      // o check de cada cliente envolvido).
-      // Gerência/Coordenador/Analista: auditoria humana — só podem DEVOLVER uma
-      // tarefa de assistente para "pendente" (nunca concluir nem editar outros campos).
-      allow update: if logado() && (
-        (souGerencia() &&
-          (temPermissao('transferirTarefas') ||
-            !request.resource.data.diff(resource.data).affectedKeys().hasAny(
-              ['praca', 'pracaCustomizada', 'quadro', 'responsavelId', 'responsavelCustomizadoId']
-            ))) ||
-        (souDonoDoQuadro(resource.data.praca) &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-            ['status', 'resolvidoPor', 'resolvidoEm', 'etapaNoMomentoResolucao',
-             'observacaoNoMomentoResolucao', 'notaResolucao', 'historicoNotas', 'clientesEnvolvidos',
-             'lembreteAtivo', 'lembreteData', 'lembreteMensagem', 'lembreteDefinidoPor']
-          )) || // a nota "O que foi feito" é opcional: concluir não exige texto; Lembrete Programado
-        (papelGestor() &&
-          resource.data.praca in ['layza', 'eliane', 'catharina'] &&
-          resource.data.status in ['pending_validation', 'validated_done'] &&
-          request.resource.data.status == 'pendente' &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-            ['status', 'resolvidoPor', 'resolvidoEm', 'etapaNoMomentoResolucao',
-             'observacaoNoMomentoResolucao', 'notaResolucao']
-          ))
-      );
     }
   }
 }
