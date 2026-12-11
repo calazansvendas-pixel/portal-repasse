@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Copy } from "lucide-react";
 import { Botao, Rotulo } from "@/components/admin/ui";
+import { AvisoParametros } from "@/components/ui/AvisoParametros";
 import { Modal } from "@/components/ui/Modal";
 import { useParametros } from "@/lib/hooks/useParametros";
 import { montarMensagem } from "@/lib/services/taskRouter";
@@ -29,7 +30,8 @@ interface Props {
 
 /** Preenche os dados do cliente antes de copiar. Nada é salvo nem enviado: é só copiar e colar. */
 export function ModalCopiarMensagem({ codigo, modelo, produtoInicial, produtos, onClose }: Props) {
-  const parametros = useParametros();
+  const { parametros, carregando, erro } = useParametros();
+  const pronto = !carregando && !erro;
   const [valores, setValores] = useState<Valores>({ cliente: "", produto: produtoInicial, unidade: "", financiamento: "", observacao: "" });
   const [falouPorTelefone, setFalou] = useState(false);
   // Só pede o que esta mensagem usa.
@@ -38,6 +40,7 @@ export function ModalCopiarMensagem({ codigo, modelo, produtoInicial, produtos, 
   const mensagem = montarMensagem({ mensagens: { padrao: modelo } }, { etapa: codigo, ...valores }, { falouPorTelefone, parametros });
 
   async function copiar() {
+    if (!pronto) return;
     try {
       await navigator.clipboard.writeText(mensagem);
       avisar("Mensagem copiada.", 3000, "info");
@@ -88,9 +91,13 @@ export function ModalCopiarMensagem({ codigo, modelo, produtoInicial, produtos, 
 
         <div>
           <Rotulo>Prévia</Rotulo>
-          <p className="whitespace-pre-wrap break-words rounded-md border border-morar-field bg-morar-panel p-3 text-[13px] text-ink-primary dark:bg-white/5 dark:text-white">
-            {mensagem}
-          </p>
+          {pronto ? (
+            <p className="whitespace-pre-wrap break-words rounded-md border border-morar-field bg-morar-panel p-3 text-[13px] text-ink-primary dark:bg-white/5 dark:text-white">
+              {mensagem}
+            </p>
+          ) : (
+            <AvisoParametros carregando={carregando} erro={erro} />
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -98,7 +105,7 @@ export function ModalCopiarMensagem({ codigo, modelo, produtoInicial, produtos, 
           <Botao tom="editar" type="button" onClick={onClose}>
             Cancelar
           </Botao>
-          <Botao tom="verde" type="submit" disabled={faltando}>
+          <Botao tom="verde" type="submit" disabled={faltando || !pronto}>
             <Copy size={14} /> Copiar
           </Botao>
         </div>

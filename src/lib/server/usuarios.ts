@@ -44,8 +44,10 @@ export async function lerPadroesDosCargos(): Promise<{ permissoes: PermissoesPor
   };
 }
 
+export const ERRO_INTERNO = "Não foi possível concluir a operação. Tente novamente em instantes.";
+
+/** Erro 500: o detalhe técnico fica no log do servidor; quem chamou recebe só a mensagem genérica. */
 export function respostaDeErro(contexto: string, error: unknown) {
   console.error(`[${contexto}] erro:`, error);
-  const mensagem = error instanceof Error ? error.message : "Erro inesperado.";
-  return NextResponse.json({ erro: mensagem }, { status: 500 });
+  return NextResponse.json({ erro: ERRO_INTERNO }, { status: 500 });
 }

@@ -138,5 +138,24 @@ conferir("5.03 usa as taxas dos parâmetros", montarMensagem(regraPadrao("5.03")
 conferir("API recusa etapa inventada", typeof lerDadosRegra({ codigo: "9.99", cargo: "analista" }) === "string");
 conferir("log diz o que mudou", resumirMudancas(regraPadrao("2.05"), { ...regraPadrao("2.05"), cargo: "analista" }) === "Cargo: Assistente → Analista");
 
+// ---------------------------------------------------------------------------- proteção de Administrador
+const { planejarAcao } = lib("auth/acoesUsuario");
+const conta = (uid, cargo) => ({ uid, cargo, role: "gerencia", status: "ativo", ativo: true, nome: uid, email: `${uid}@exemplo.com`, superiorId: "chefe" });
+const contas = [conta("chefe", "dono"), conta("admA", "administrador"), conta("admB", "administrador")];
+const editar = (ator, cargo) => planejarAcao(ator, contas[2], contas, { tipo: "editar", dados: {}, cargo, superiorId: "chefe" }, {}, "2026-01-01");
+conferir("Administrador não rebaixa outro Administrador", editar(contas[1], "diretor_vendas").ok === false);
+conferir("Dono rebaixa Administrador", editar(contas[0], "diretor_vendas").ok === true);
+conferir("Administrador ainda edita outro sem trocar o cargo", editar(contas[1], "administrador").ok === true);
+
+// ---------------------------------------------------------------------------- erro interno não vaza
+const { respostaDeErro } = lib("server/usuarios");
+const registrar = console.error;
+let noLog = "";
+console.error = (...a) => (noLog = a.map(String).join(" "));
+const resposta = respostaDeErro("teste", new Error("detalhe-secreto"));
+console.error = registrar;
+conferir("erro 500 devolve mensagem genérica", resposta.status === 500 && !JSON.stringify(await resposta.json()).includes("detalhe-secreto"));
+conferir("detalhe técnico fica no log do servidor", noLog.includes("detalhe-secreto"));
+
 console.log(falhas ? `${falhas} FALHA(S) de ${total}` : `TUDO OK (${total} verificações)`);
 process.exit(falhas ? 1 : 0);

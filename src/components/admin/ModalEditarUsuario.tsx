@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Modal } from "@/components/ui/Modal";
-import { superioresPossiveis, travaDoCargo } from "@/lib/auth/acoesUsuario";
+import { superioresPossiveis, travaDeRebaixamento, travaDoCargo } from "@/lib/auth/acoesUsuario";
 import {
   CARGOS,
   PERMISSOES,
@@ -112,6 +112,7 @@ export function ModalEditarUsuario({
   onFechar: () => void;
 }) {
   const proprio = usuario.uid === eu.uid;
+  const travaRebaixar = proprio ? null : travaDeRebaixamento(eu, usuario);
   const [dados, setDados] = useState({
     nome: usuario.nome ?? "",
     telefone: usuario.telefone ?? "",
@@ -213,7 +214,7 @@ export function ModalEditarUsuario({
         <div className={`${doisPorLinha} border-t border-border pt-4 dark:border-white/10`}>
           <label className="block min-w-0">
             <Rotulo>Cargo</Rotulo>
-            <select className="input-field" value={cargo} disabled={proprio} onChange={(e) => setCargo(e.target.value)}>
+            <select className="input-field" value={cargo} disabled={proprio || !!travaRebaixar} onChange={(e) => setCargo(e.target.value)}>
               {!usuario.cargo && <option value="">Manter legado ({rotuloDoPerfil(usuario)})</option>}
               {CARGOS.filter((c) => c.id === usuario.cargo || !travaDoCargo(eu, c.id)).map((c) => (
                 <option key={c.id} value={c.id}>
@@ -260,6 +261,7 @@ export function ModalEditarUsuario({
         </div>
 
         {proprio && <p className="text-[11px] text-ink-muted">Você não pode trocar o próprio cargo, superior, permissões ou menus.</p>}
+        {travaRebaixar && <p className="text-[11px] text-ink-muted">{travaRebaixar}</p>}
         {roleFinal && (
           <p className="text-[11px] text-ink-muted">
             Perfil operacional no portal: <b>{ROLE_LABEL[roleFinal]}</b>

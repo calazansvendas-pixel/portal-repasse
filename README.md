@@ -1,125 +1,96 @@
 # Portal de Repasse — Morar
 
-Núcleo de gestão da esteira comercial imobiliária: importação diária da planilha
-Excel, motor de auditoria ("Daily Delta"), quadros de tarefas regionais e painéis
-analíticos, com controle de acesso por perfil (RBAC).
+Portal interno da Morar Construtora e Incorporadora. Hoje ele tem três partes:
 
-Stack: Next.js 14 (App Router) + TypeScript + Tailwind CSS + Firebase (Auth +
-Firestore), pronto para deploy na Vercel.
+- **Login e cadastro** — cada pessoa cria a própria conta, que nasce pendente até ser aprovada.
+- **Painel do Administrador** — aprovação de acessos, cargos, hierarquia, permissões, catálogo de
+  empreendimentos e parâmetros comerciais.
+- **Painel das 26 Etapas** — para cada etapa do repasse: quem cuida, o que fazer, próxima etapa e a
+  mensagem para o corretor (somente copiar e colar; nada é enviado automaticamente).
 
-## 1. Configurar o Firebase
+Stack: Next.js 14 (App Router), TypeScript, Tailwind CSS e Firebase (Auth + Firestore), publicado na
+Vercel.
 
-1. Crie (ou reutilize) um projeto em https://console.firebase.google.com.
-2. **Authentication** → Sign-in method → ative **E-mail/senha**.
-3. **Firestore Database** → crie o banco (modo produção, região `southamerica-east1`
-   ou a mais próxima).
-4. **Configurações do projeto → Geral → Seus apps** → adicione um app Web → copie
-   os valores do "SDK setup" (apiKey, authDomain, projectId, storageBucket,
-   messagingSenderId, appId).
-5. **Configurações do projeto → Contas de serviço** → "Gerar nova chave privada"
-   → baixa um JSON com `project_id`, `client_email` e `private_key`.
-6. Copie `.env.local.example` para `.env.local` e preencha os campos com os
-   valores dos passos 4 e 5 (veja os comentários no próprio arquivo). O
-   `.env.local` nunca é commitado (já está no `.gitignore`).
+## Rodar localmente
 
-## 2. Instalar e rodar localmente
+1. No Firebase, ative o login por **E-mail/senha** e crie o banco **Firestore**.
+2. Copie `.env.local.example` para `.env.local` e preencha (as instruções estão no próprio arquivo).
+   O `.env.local` nunca é commitado.
+3. Instale e suba:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Abra http://localhost:3000 — você será redirecionado para `/login`.
+Abra http://localhost:3000.
 
-## 3. Publicar as regras e índices do Firestore
+> `localhost`, homologação e produção usam o **mesmo** Firestore: tudo que for salvo em teste é real.
 
-**Sem precisar instalar a Firebase CLI** (usa as mesmas credenciais do Admin SDK
-de `.env.local`, via API REST):
+## Rotas
 
-```bash
-npm run deploy:rules
-npm run deploy:indexes
-```
+| Rota | Quem acessa |
+|---|---|
+| `/login`, `/cadastro` | Qualquer pessoa |
+| `/painel-administrador` | Quem tem a permissão de gerenciar usuários |
+| `/painel-administrador/26-etapas` | Administração, gerência e coordenação |
+| `/dashboard` | Rota antiga: redireciona para `/painel-administrador` |
 
-Se preferir a [Firebase CLI](https://firebase.google.com/docs/cli) (`npm i -g firebase-tools`):
+## Acesso
 
-```bash
-firebase login
-firebase use --add        # selecione o projeto criado no passo 1
-firebase deploy --only firestore:rules,firestore:indexes
-```
+- Cadastro novo fica **pendente**, sem enxergar nada, até alguém aprovar e escolher o cargo.
+- Administração e gerência têm acesso total.
+- Um Administrador só pode ser rebaixado pelo Dono.
+- Cargos e permissões: `src/lib/auth/cargos.ts`. Menus e proteção de rota: `src/lib/auth/menus.ts`.
+- Para criar a conta do Dono num banco novo: `npm run provisionar:dono` (só simula;
+  `-- --apply` grava).
 
-As regras (`firestore.rules`) implementam o RBAC descrito abaixo; sem publicá-las,
-o Firestore fica com as regras padrão do projeto e a tela de login trava em
-"Conta sem perfil configurado" mesmo com o documento existindo em `users/{uid}`.
-Os índices compostos (`firestore.indexes.json`) são necessários para as consultas
-dos quadros de tarefas e do gráfico "Evolução Diária".
+## Dados no Firestore
 
-> `npm run deploy:indexes` pode falhar com `PERMISSION_DENIED` dependendo das
-> permissões do service account (a API de índices é mais restrita que a de
-> regras). Se isso acontecer, não é bloqueante: a primeira vez que a consulta
-> rodar, o Firestore mostra um erro no console do navegador com um link que
-> cria o índice certo em um clique — ou use a Firebase CLI (`firebase deploy
-> --only firestore:indexes`).
-
-## 4. Criar usuários
-
-Cada pessoa cria a própria conta em `/cadastro`. Ela nasce pendente, sem acesso,
-até ser aprovada no Painel do Administrador. Nenhuma senha fica no código.
-
-## 5. Modelo de acesso (RBAC)
-
-| Papel | Pessoa | Enxerga |
+| Coleção | Conteúdo | Quem grava |
 |---|---|---|
-| `gerencia` | Calazans | Tudo — painel gerencial, relatórios, analytics e tarefas de todo mundo |
-| `coordenador` | Paulo Fianco | Toda a operação, relatórios gerais, insights de imobiliárias, tarefas da Analista e das Assistentes |
-| `analista` | Andressa | Seu painel analítico (gargalos da esteira) + tarefas de todas as Assistentes |
-| `assistente` | Layza (Serra), Eliane (Vila Velha), Catharina (Fátima/Camburi) | Apenas seu próprio quadro de tarefas, filtrado pela cidade do empreendimento |
+| `users` | Perfil e acesso | API |
+| `usuarios_privado` | CPF, telefone, nascimento, CRECI | API (o navegador não lê) |
+| `configuracoes` | Parâmetros comerciais e padrões por cargo | Navegador (parâmetros) e API |
+| `configuracoes_etapas` | Regras das 26 etapas, com histórico | API |
+| `empreendimentos` | Catálogo de empreendimentos | API |
 
-A lógica de visibilidade fica centralizada em `src/lib/auth/roles.ts` — é o
-primeiro lugar a olhar se for preciso ajustar quem vê o quê.
+Coleções do sistema antigo ainda existem no banco e nas regras, mas o app não as usa. Não apagar sem
+backup.
 
-## 6. Importação da planilha e motor de auditoria
+## Verificações
 
-- Envie o Excel pela tela **Auditoria de Planilha** (Gerência/Coordenador).
-- O parser (`src/lib/services/parseSheet.ts`) procura a aba no padrão
-  `"0.01 dd-mm"` (ou usa a primeira aba) e mapeia as colunas: Número, CPF/CNPJ
-  (1º Prop), Cidade do empreendimento, Empreendimento (produto — coluna própria,
-  desvinculada da cidade), Responsáveis pela pasta, Etapa do processo, Prazo da
-  etapa, Observação.
-- O motor de auditoria (`src/lib/services/auditEngine.ts`) roda no servidor
-  (`/api/importar-planilha`, Firebase Admin SDK) e, comparando com o snapshot
-  anterior por "Número":
-  - cria pastas/tarefas novas;
-  - valida tarefas marcadas como resolvidas se a etapa avançou;
-  - devolve ao quadro (tag vermelha "Falha de Auditoria") tarefas que não
-    avançaram de verdade;
-  - grava o snapshot do dia em `registros/{numero}/snapshots/{data}`.
+```bash
+npx tsc --noEmit   # tipos
+npm run lint       # lint
+npm run testar     # testes das regras (não usam o Firebase)
+npm run build      # build de produção (pare o `npm run dev` antes)
+```
 
-## 7. Deploy na Vercel
+## Publicação em 3 camadas
 
-1. Suba o repositório para o GitHub/GitLab/Bitbucket.
-2. Importe o projeto na Vercel.
-3. Configure as mesmas variáveis de `.env.local` em Project Settings →
-   Environment Variables (inclusive as `FIREBASE_ADMIN_*`, que ficam só no
-   servidor).
-4. Deploy.
+Só avança com aprovação explícita:
 
-## Estrutura de pastas (resumo)
+1. **Local** — branch de feature, testada em `localhost`.
+2. **Homologação** — branch `homologacao`:
+   https://portal-repasse-git-homologacao-calazans1.vercel.app
+3. **Produção** — branch `main` (a Vercel publica sozinha).
+
+Na Vercel, configure as mesmas variáveis do `.env.local` (as `FIREBASE_ADMIN_*` ficam só no servidor).
+
+As regras do Firestore (`firestore.rules`) **não** são publicadas pela Vercel. `npm run deploy:rules`
+publica direto em produção e só pode ser rodado com autorização do Dono.
+
+## Estrutura
 
 ```
 src/
-  app/                     rotas (App Router)
-    (painel)/              área logada: dashboard, tarefas, auditoria
-    api/                   rotas de servidor (importação + analytics)
-    login/
-  components/              componentes de UI
+  app/             páginas e rotas de API
+  components/      admin, etapas, auth, layout e ui
   lib/
-    auth/                  AuthContext + regras de RBAC
-    firebase/              client.ts (browser) e admin.ts (servidor)
-    hooks/                 hooks de dados (Firestore em tempo real)
-    services/              parse do Excel, motor de auditoria, agregações
-    theme/                 dark mode
-    types/                 tipos do domínio
-    utils/                 SLA, datas, classnames
+    auth/          sessão, cargos, permissões e menus
+    etapas/        catálogo das 26 etapas e mensagens sugeridas
+    server/        acesso ao Firestore pelas rotas de API
+    hooks/         leitura de dados na tela
+    services/      montagem das mensagens e roteamento por etapa
 ```

@@ -77,6 +77,11 @@ export function travaPausaOuExclusao(ator: UserProfile, alvo: UserProfile): stri
   return null;
 }
 
+/** Motivo pelo qual o ator não pode tirar o cargo atual do alvo; null = pode. */
+export function travaDeRebaixamento(ator: UserProfile, alvo: UserProfile): string | null {
+  return alvo.cargo === "administrador" && ator.cargo !== "dono" ? "Só um Dono pode rebaixar um Administrador." : null;
+}
+
 /** Motivo pelo qual o ator não pode atribuir este cargo; null = pode. */
 export function travaDoCargo(ator: UserProfile, cargo: string): string | null {
   if (!ehCargo(cargo)) return "Cargo inválido.";
@@ -230,6 +235,8 @@ export function planejarAcao(
       const mudaPraca = !!acao.praca && acao.praca !== alvo.praca;
       if (mudaCargo || mudaPraca) {
         if (proprio) return falha("Você não pode trocar o próprio cargo.");
+        const travaRebaixar = mudaCargo ? travaDeRebaixamento(ator, alvo) : null;
+        if (travaRebaixar) return falha(travaRebaixar);
         const cargoFinal = cargoNovo ?? alvo.cargo;
         if (cargoFinal) {
           const travaCargo = mudaCargo ? travaDoCargo(ator, cargoFinal) : null;
