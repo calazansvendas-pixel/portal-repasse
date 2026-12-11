@@ -2,29 +2,24 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { ChevronLeft, ChevronRight, LayoutDashboard, Network, Search, ShieldCheck, UploadCloud, Workflow } from "lucide-react";
+import { ChevronLeft, ChevronRight, ListChecks, ShieldCheck } from "lucide-react";
 import { nomeDoCargo } from "@/lib/auth/cargos";
-import { menusVisiveis, type MenuId } from "@/lib/auth/menus";
+import { menuDaRota, menusVisiveis, type MenuId } from "@/lib/auth/menus";
 import type { UserProfile } from "@/lib/types";
 import { ROLE_LABEL, ASSISTENTE_LABEL } from "@/lib/types";
 import { cn } from "@/lib/utils/cn";
 
 const CHAVE_RECOLHIDA = "sidebar-recolhida";
 
-const ICONES: Record<MenuId, typeof LayoutDashboard> = {
-  painel: LayoutDashboard,
-  auditoria: UploadCloud,
-  dossie: Search,
-  motor_regras: Workflow,
+const ICONES: Record<MenuId, typeof ShieldCheck> = {
   painel_admin: ShieldCheck,
-  organograma: Network,
+  painel_etapas: ListChecks,
 };
 
 export function Sidebar({ profile }: { profile: UserProfile }) {
   const pathname = usePathname();
-  const items = menusVisiveis(profile).map((m) => ({ href: m.rota, label: m.nome, icon: ICONES[m.id] }));
+  const items = menusVisiveis(profile).map((m) => ({ id: m.id, href: m.rota, label: m.nome, icon: ICONES[m.id] }));
   // Só afeta o layout em telas >= lg (o nav mobile já é compacto por conta própria).
   const [recolhida, setRecolhida] = useState(false);
 
@@ -57,27 +52,20 @@ export function Sidebar({ profile }: { profile: UserProfile }) {
   return (
     <aside
       className={cn(
-        "surface-card flex w-full shrink-0 flex-col gap-3 p-3 lg:gap-6 lg:p-5 lg:transition-[width]",
+        "surface-card flex w-full shrink-0 flex-col gap-3 p-3 lg:gap-4 lg:transition-[width]",
         recolhida ? "lg:w-[76px]" : "lg:w-60"
       )}
     >
-      <div className="flex items-center justify-between gap-3">
-        <Image
-          src="/logos/logo-morar-verde.png"
-          alt="Morar"
-          width={120}
-          height={34}
-          className={cn("h-8 w-auto object-contain", recolhida && "lg:hidden")}
-        />
-        {/* No celular o cartão do usuário vem para o topo, ao lado do logo */}
-        <p className="min-w-0 truncate text-right text-xs text-ink-secondary lg:hidden dark:text-white/60">
+      <div className={cn("flex items-center justify-between gap-3 lg:justify-end", recolhida && "lg:justify-center")}>
+        {/* No celular o cartão do usuário vem para o topo do menu */}
+        <p className="min-w-0 truncate text-xs text-ink-secondary lg:hidden dark:text-white/60">
           <span className="font-semibold text-ink-primary dark:text-white">{profile.nome}</span> · {subtitulo}
         </p>
         <button
           type="button"
           onClick={alternarRecolhida}
           title={recolhida ? "Expandir menu" : "Recolher menu"}
-          className="hidden shrink-0 rounded-md p-1.5 text-ink-muted transition-colors hover:bg-surface-soft hover:text-ink-primary lg:flex dark:hover:bg-white/10 dark:hover:text-white"
+          className="hidden shrink-0 rounded-md p-2 text-ink-muted transition-colors hover:bg-surface-soft hover:text-ink-primary lg:flex dark:hover:bg-white/10 dark:hover:text-white"
         >
           {recolhida ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
         </button>
@@ -85,10 +73,7 @@ export function Sidebar({ profile }: { profile: UserProfile }) {
 
       <nav className="-mx-1 flex gap-2 overflow-x-auto px-1 lg:mx-0 lg:flex-col lg:gap-1 lg:overflow-visible lg:px-0">
         {items.map((item) => {
-          // "startsWith" destacaria "/auditoria" junto com "/auditoria/cliente" ao mesmo tempo —
-          // só vale para quem não tem uma rota-filha própria na lista.
-          const temFilhoNaLista = items.some((outro) => outro !== item && outro.href.startsWith(item.href + "/"));
-          const ativo = pathname === item.href || (!temFilhoNaLista && pathname.startsWith(item.href + "/"));
+          const ativo = menuDaRota(pathname)?.id === item.id;
           const Icon = item.icon;
           return (
             <Link
@@ -96,14 +81,14 @@ export function Sidebar({ profile }: { profile: UserProfile }) {
               href={item.href}
               title={recolhida ? item.label : undefined}
               className={cn(
-                "flex min-h-[44px] shrink-0 items-center gap-3 whitespace-nowrap rounded-md px-3 py-2.5 text-sm font-medium transition-colors",
+                "flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-[8px] px-3 text-[13px] font-medium transition-colors",
                 recolhida && "lg:justify-center lg:px-2",
                 ativo
                   ? "bg-brand-primary text-white"
                   : "text-ink-secondary hover:bg-surface-soft dark:text-white/70 dark:hover:bg-white/5"
               )}
             >
-              <Icon size={18} className="shrink-0" />
+              <Icon size={16} className="shrink-0" />
               <span className={cn(recolhida && "lg:hidden")}>{item.label}</span>
             </Link>
           );

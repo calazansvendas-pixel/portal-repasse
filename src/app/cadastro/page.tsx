@@ -93,7 +93,7 @@ export default function CadastroPage() {
   return (
     <AuthLayout>
       <AuthCard>
-        <AuthTitulo titulo="Criar sua conta" subtitulo="Preencha seus dados. Um administrador revisa e libera seu acesso." />
+        <AuthTitulo comIcone titulo="Criar sua conta" subtitulo="Preencha seus dados. Um administrador revisa e libera seu acesso." />
         {erro && <AuthAlerta tipo="erro">{erro}</AuthAlerta>}
 
         <form onSubmit={enviar} noValidate className="flex flex-col gap-4">
@@ -142,7 +142,7 @@ export default function CadastroPage() {
               <CampoSenha placeholder="Repita a senha" autoComplete="new-password" {...campo("confirmarSenha")} />
             </AuthCampo>
           </div>
-          <button type="submit" disabled={enviando} className="btn-primary w-full font-bold">
+          <button type="submit" disabled={enviando} className="btn-primary h-10 w-full">
             {enviando ? "Criando conta…" : "Criar conta"}
           </button>
         </form>

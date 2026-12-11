@@ -4,25 +4,16 @@ import { useState, type InputHTMLAttributes, type ReactNode } from "react";
 import Image from "next/image";
 import { AlertCircle, CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { Cabecalho } from "@/components/layout/Cabecalho";
 import { cn } from "@/lib/utils/cn";
 
 /** Telas de Login e Criar conta (padrão Morar): barra branca com a marca e conteúdo centralizado. */
 export function AuthLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col bg-surface-soft text-sm dark:bg-[#12140F]">
-      <header className="w-full border-b border-border bg-surface dark:border-white/10 dark:bg-[#1B1E17]">
-        <div className="mx-auto flex h-20 max-w-content items-center justify-between gap-3 px-4 sm:px-8">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] border border-brand-200 bg-brand-100">
-              <Image src="/logos/logo-morar-icon.png" alt="Morar" width={24} height={24} className="h-6 w-6 object-contain" priority />
-            </span>
-            <span className="font-display text-xl font-bold tracking-tight text-ink-primary dark:text-white">
-              Portal de Repasse
-            </span>
-          </div>
-          <ThemeToggle />
-        </div>
-      </header>
+    <div className="flex min-h-screen flex-col bg-morar-bg text-sm dark:bg-[#12140F]">
+      <Cabecalho>
+        <ThemeToggle />
+      </Cabecalho>
       <main className="flex flex-1 items-center justify-center p-4 sm:p-8">
         <div className="w-full max-w-md">{children}</div>
       </main>
@@ -34,7 +25,7 @@ export function AuthCard({ children, centro }: { children: ReactNode; centro?: b
   return (
     <div
       className={cn(
-        "rounded-2xl border border-border bg-surface px-5 py-6 shadow-sm sm:p-8 dark:border-white/10 dark:bg-[#1B1E17]",
+        "rounded-2xl border border-morar-border bg-white px-5 py-6 shadow-sm sm:p-8 dark:border-white/10 dark:bg-[#1B1E17]",
         centro && "text-center"
       )}
     >
@@ -47,7 +38,7 @@ export function AuthTitulo({ titulo, subtitulo, comIcone }: { titulo: string; su
   return (
     <div className="mb-6 text-center">
       {comIcone && (
-        <span className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-[12px] bg-brand-100">
+        <span className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-[8px] bg-morar-tint">
           <Image src="/logos/logo-morar-icon.png" alt="" width={24} height={24} className="h-6 w-6 object-contain" />
         </span>
       )}
@@ -63,7 +54,7 @@ export function AuthAlerta({ tipo, children }: { tipo: "erro" | "ok"; children: 
     <div
       role={tipo === "erro" ? "alert" : "status"}
       className={cn(
-        "mb-4 flex items-start gap-2 rounded-md px-3 py-2.5 text-xs leading-relaxed",
+        "mb-4 flex items-start gap-2 rounded-md px-3 py-3 text-xs leading-relaxed",
         tipo === "erro" ? "bg-status-danger/10 text-status-danger" : "bg-brand-100 text-brand-900"
       )}
     >
@@ -88,13 +79,13 @@ export function AuthCampo({
 }) {
   return (
     <label className="block min-w-0">
-      <span className="mb-1.5 block text-xs font-semibold text-ink-secondary dark:text-white/70">
+      <span className="mb-2 block text-xs font-semibold text-ink-secondary dark:text-white/70">
         {rotulo}
-        {obrigatorio && <span className="ml-0.5 text-status-danger">*</span>}
+        {obrigatorio && <span className="ml-1 text-status-danger">*</span>}
         {opcional && <span className="ml-1 font-normal text-ink-muted">(opcional)</span>}
       </span>
       {children}
-      {dica && <span className="mt-1.5 block text-[11px] text-ink-muted">{dica}</span>}
+      {dica && <span className="mt-2 block text-[11px] text-ink-muted">{dica}</span>}
     </label>
   );
 }
@@ -106,13 +97,13 @@ export function CampoSenha(props: Omit<InputHTMLAttributes<HTMLInputElement>, "t
   const Icone = mostrar ? EyeOff : Eye;
   return (
     <span className="relative block">
-      <input {...props} type={mostrar ? "text" : "password"} className="input-field pr-11" />
+      <input {...props} type={mostrar ? "text" : "password"} className="input-field h-10 pr-11" />
       <button
         type="button"
         onClick={() => setMostrar((v) => !v)}
         title={texto}
         aria-label={texto}
-        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-ink-muted hover:text-ink-secondary"
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-2 text-ink-muted hover:text-ink-secondary"
       >
         <Icone size={16} strokeWidth={2} />
       </button>

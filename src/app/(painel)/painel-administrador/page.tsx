@@ -4,8 +4,11 @@ import { useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { enxergaTodos } from "@/lib/auth/acoesUsuario";
-import { CARGOS, cargosAcumulados, statusDoPerfil, type StatusConta } from "@/lib/auth/cargos";
+import { CARGOS, cargosAcumulados, statusDoPerfil, temPermissao, type StatusConta } from "@/lib/auth/cargos";
+import { ParametrosComerciais } from "@/components/admin/ParametrosComerciais";
+import { CatalogoEmpreendimentos } from "@/components/admin/CatalogoEmpreendimentos";
 import { temMenu } from "@/lib/auth/menus";
+import { AbasAdmin } from "@/components/admin/AbasAdmin";
 import { Topbar } from "@/components/layout/Topbar";
 import { useAdmin } from "@/components/admin/useAdmin";
 import { Pendentes } from "@/components/admin/Pendentes";
@@ -14,7 +17,7 @@ import { ModalEditarUsuario } from "@/components/admin/ModalEditarUsuario";
 import { MatrizPermissoes, PermissoesDoCargo } from "@/components/admin/Permissoes";
 import { Botao, Rotulo, Secao } from "@/components/admin/ui";
 import type { UsuarioPainel } from "@/lib/server/usuarios";
-import { normalize } from "@/lib/auth/roles";
+import { normalize } from "@/lib/utils/texto";
 import { cn } from "@/lib/utils/cn";
 
 const LEGADO = "legado";
@@ -23,6 +26,7 @@ export default function PainelAdministradorPage() {
   const { profile } = useAuth();
   const podeVer = !!profile && temMenu(profile, "painel_admin");
   const admin = useAdmin(podeVer);
+  const podeParametros = !!profile && temPermissao(profile, "editarParametros");
   const [busca, setBusca] = useState("");
   const [cargo, setCargo] = useState("");
   const [editandoId, setEditandoId] = useState<string | null>(null);
@@ -69,6 +73,7 @@ export default function PainelAdministradorPage() {
   return (
     <div className="flex flex-col gap-4">
       <Topbar titulo="Painel do Administrador" />
+      <AbasAdmin />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-ink-secondary dark:text-white/60">
           Aprovações, cargos, status das contas e permissões de cada colaborador.
@@ -87,14 +92,16 @@ export default function PainelAdministradorPage() {
           { n: ativos.length, rotulo: "Usuários ativos", cor: "text-brand-primary" },
           { n: pausados.length, rotulo: "Contas pausadas", cor: "text-ink-secondary" },
         ].map((c) => (
-          <div key={c.rotulo} className="surface-card p-4">
-            <p className={cn("font-display text-2xl font-bold tabular-nums", c.cor)}>{c.n}</p>
-            <p className="text-xs text-ink-secondary dark:text-white/60">{c.rotulo}</p>
+          <div key={c.rotulo} className="surface-card flex items-center gap-3 bg-morar-panel px-4 py-2">
+            <p className={cn("font-display text-xl font-bold tabular-nums", c.cor)}>{c.n}</p>
+            <p className="text-xs text-[#5A6560] dark:text-white/60">{c.rotulo}</p>
           </div>
         ))}
       </div>
 
-      <div className="surface-card grid grid-cols-1 gap-3 p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] sm:p-5">
+      <div className="surface-card overflow-hidden">
+        <h2 className="card-header section-label">Filtros</h2>
+        <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] sm:p-5">
         <label className="block">
           <Rotulo>Buscar</Rotulo>
           <span className="relative block">
@@ -114,6 +121,7 @@ export default function PainelAdministradorPage() {
             <option value={LEGADO}>Outros / Legado</option>
           </select>
         </label>
+        </div>
       </div>
 
       <Secao titulo="Cadastros pendentes" contagem={pendentes.filter(passa).length} abertaInicial>
@@ -124,7 +132,7 @@ export default function PainelAdministradorPage() {
         )}
       </Secao>
 
-      <h2 className="mt-2 text-base font-bold text-ink-primary dark:text-white">Usuários ativos por cargo</h2>
+      <h2 className="section-label mt-2">Usuários ativos por cargo</h2>
       {filtrando && blocos.length === 0 && vazio("Nenhum usuário ativo com esse filtro.")}
       {blocos.map((b) => (
         // A chave inclui "tem gente": o bloco abre sozinho quando os dados chegam.
@@ -146,6 +154,18 @@ export default function PainelAdministradorPage() {
       {enxergaTodos(profile) && (
         <Secao titulo="Editar Permissões do Cargo" descricao="Padrão de acesso e de menus de cada cargo.">
           <PermissoesDoCargo usuarios={usuarios} eu={profile} admin={admin} />
+        </Secao>
+      )}
+
+      {podeParametros && (
+        <Secao titulo="Empreendimentos / Produtos" descricao="Catálogo usado no cadastro de colaboradores.">
+          <CatalogoEmpreendimentos />
+        </Secao>
+      )}
+
+      {podeParametros && (
+        <Secao titulo="Parâmetros Financeiros e Comerciais" descricao="Taxas, prazos e faixas comerciais.">
+          <ParametrosComerciais autor={profile.nome} />
         </Secao>
       )}
 

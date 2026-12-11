@@ -72,7 +72,7 @@ export function LoginForm() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="input-field"
+              className="input-field h-10"
               placeholder="voce@imobiliaria.com.br"
             />
           </AuthCampo>
@@ -80,13 +80,13 @@ export function LoginForm() {
             <AuthCampo rotulo="Senha">
               <CampoSenha autoComplete="current-password" value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••••••" />
             </AuthCampo>
-            <div className="mt-1.5 flex justify-end">
+            <div className="mt-2 flex justify-end">
               <button type="button" onClick={redefinirSenha} className="text-xs font-semibold text-brand-primary hover:underline">
                 Esqueci minha senha
               </button>
             </div>
           </div>
-          <button type="submit" disabled={carregando} className="btn-primary w-full font-bold">
+          <button type="submit" disabled={carregando} className="btn-primary h-10 w-full">
             {carregando ? "Entrando…" : "Entrar"}
           </button>
         </form>

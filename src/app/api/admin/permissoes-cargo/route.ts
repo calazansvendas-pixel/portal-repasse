@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { enxergaTodos, travaDoCargo } from "@/lib/auth/acoesUsuario";
-import { PERMISSOES, calcularPermissoes, ehCargo, permissaoTravada, type PermissoesParciais } from "@/lib/auth/cargos";
-import { MENUS, calcularMenus, menuTravado, temMenu, type MenusParciais } from "@/lib/auth/menus";
+import { PERMISSOES, calcularPermissoes, ehCargo, ehGestao, type PermissoesParciais } from "@/lib/auth/cargos";
+import { MENUS, calcularMenus, temMenu, type MenusParciais } from "@/lib/auth/menus";
 import {
   DOC_PERMISSOES_CARGO,
   autenticarGestor,
@@ -35,7 +35,7 @@ export async function PUT(req: NextRequest) {
     if (trava) return NextResponse.json({ erro: trava }, { status: 403 });
 
     const permissoes: PermissoesParciais = {};
-    for (const { id } of PERMISSOES) permissoes[id] = permissaoTravada(cargo, id) || corpo?.permissoes?.[id] === true;
+    for (const { id } of PERMISSOES) permissoes[id] = ehGestao({ cargo }) || corpo?.permissoes?.[id] === true;
 
     const [todos, padroes] = await Promise.all([lerUsuarios(), lerPadroesDosCargos()]);
     const menusDoCargo: MenusParciais = { ...padroes.menus[cargo] };
@@ -45,7 +45,7 @@ export async function PUT(req: NextRequest) {
       if (valor && !menusDoCargo[id] && !temMenu(auth.perfil, id)) {
         return NextResponse.json({ erro: `Você não pode liberar o menu "${nome}" porque não tem acesso a ele.` }, { status: 403 });
       }
-      menusDoCargo[id] = menuTravado(cargo, id) || valor;
+      menusDoCargo[id] = ehGestao({ cargo }) || valor;
     }
     const novas = { ...padroes.permissoes, [cargo]: permissoes };
     const novosMenus = { ...padroes.menus, [cargo]: menusDoCargo };

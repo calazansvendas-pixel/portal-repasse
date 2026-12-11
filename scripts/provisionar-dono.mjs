@@ -58,10 +58,7 @@ conta ??= await auth.createUser({ email: EMAIL, displayName: NOME, password: ran
 const agora = new Date().toISOString();
 const permissoes = [
   "gerenciarUsuarios",
-  "importarPlanilhas",
-  "editarMotorRegras",
   "editarParametros",
-  "transferirTarefas",
   "exportarRelatorios",
 ];
 await db

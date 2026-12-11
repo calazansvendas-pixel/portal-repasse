@@ -1,0 +1,113 @@
+"use client";
+
+import { useState } from "react";
+import { Search } from "lucide-react";
+import { Rotulo } from "@/components/admin/ui";
+import { CartaoRegraEtapa } from "@/components/etapas/CartaoRegraEtapa";
+import { ETAPAS_26, etapaDoCatalogo, rotuloDaEtapa } from "@/lib/etapas/catalogo";
+import { chaveNome, montarPainel, type Regra } from "@/lib/etapas/regras";
+import { useEmpreendimentos } from "@/lib/hooks/useEmpreendimentos";
+import { useRegrasEtapas } from "@/lib/hooks/useRegrasEtapas";
+import { normalize } from "@/lib/utils/texto";
+import { cn } from "@/lib/utils/cn";
+
+const FILTROS_DE_CARGO = [
+  { id: "", nome: "Todos os Cargos" },
+  { id: "assistente", nome: "Assistente" },
+  { id: "analista", nome: "Analista" },
+  { id: "coordenador", nome: "Coordenador (Modo Cópia / SLA)" },
+  { id: "gerencia", nome: "Gerente" },
+];
+
+const SEM_FILTRO = { cargo: "", colaborador: "", praca: "", produto: "", etapa: "", busca: "" };
+
+function passa(r: Regra, f: typeof SEM_FILTRO): boolean {
+  const etapa = etapaDoCatalogo(r.codigo)!;
+  // O Coordenador recebe em cópia tudo que estoura prazo, além do que é dele.
+  if (f.cargo === "coordenador" ? r.cargo !== "coordenador" && !etapa.slaDias : f.cargo && r.cargo !== f.cargo) return false;
+  if (f.colaborador && r.colaboradorId !== f.colaborador) return false;
+  // Praça e produto mostram o que vale para a escolha: as regras dela e as gerais.
+  if (f.praca && r.praca && chaveNome(r.praca) !== chaveNome(f.praca)) return false;
+  if (f.produto && r.produto && chaveNome(r.produto) !== chaveNome(f.produto)) return false;
+  if (f.etapa && r.codigo !== f.etapa) return false;
+  const termo = normalize(f.busca);
+  return !termo || normalize([r.codigo, etapa.nome, r.acao, ...Object.values(r.mensagens)].join(" ")).includes(termo);
+}
+
+export function PainelControle26Etapas() {
+  const { regras, colaboradores, pracas, carregando, erro, salvar, remover } = useRegrasEtapas();
+  const { ativos: produtos } = useEmpreendimentos();
+  const [filtro, setFiltro] = useState(SEM_FILTRO);
+  const mudar = (campos: Partial<typeof SEM_FILTRO>) => setFiltro((f) => ({ ...f, ...campos }));
+  const cards = montarPainel(regras);
+  const visiveis = new Set(cards.filter((r) => passa(r, filtro)).map((r) => r.id));
+
+  const seletor = (rotulo: string, valor: string, aoMudar: (v: string) => void, todos: string, opcoes: [string, string][], destacar = false) => (
+    <label className="block min-w-0">
+      <Rotulo>{rotulo}</Rotulo>
+      <select className={cn("input-field", destacar && valor && "input-destaque")} value={valor} onChange={(e) => aoMudar(e.target.value)}>
+        <option value="">{todos}</option>
+        {opcoes.map(([id, nome]) => (
+          <option key={id} value={id}>
+            {nome}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  if (carregando) return <p className="p-6 text-center text-sm text-ink-muted">Carregando as regras…</p>;
+  // Sem ler o que está salvo, não mostra os cards: salvar por cima apagaria a regra real.
+  if (erro) return <p className="rounded-md border border-status-danger/30 bg-status-danger/10 p-3 text-sm text-status-danger">{erro}</p>;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="surface-card overflow-hidden">
+        <h2 className="card-header section-label">Filtros</h2>
+        <div className="flex flex-col gap-3 p-4 sm:p-5">
+        <div role="group" aria-label="Filtrar por cargo" className="flex flex-wrap gap-2">
+          {FILTROS_DE_CARGO.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              aria-pressed={filtro.cargo === c.id}
+              onClick={() => mudar({ cargo: c.id })}
+              className={cn("pill", filtro.cargo === c.id ? "pill-ativa" : "pill-inativa")}
+            >
+              {c.nome}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {seletor("Colaborador", filtro.colaborador, (v) => mudar({ colaborador: v }), "Todos", colaboradores.map((c) => [c.uid, c.nome]), true)}
+          {seletor("Praça", filtro.praca, (v) => mudar({ praca: v }), "Todas", pracas.map((p) => [p, p]))}
+          {seletor("Produto", filtro.produto, (v) => mudar({ produto: v }), "Todos", produtos.map((p) => [p, p]))}
+          {seletor("Etapa", filtro.etapa, (v) => mudar({ etapa: v }), `Todas (${ETAPAS_26.length})`, ETAPAS_26.map((e) => [e.codigo, rotuloDaEtapa(e.codigo)]))}
+        </div>
+        <label className="relative block">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
+          <input
+            aria-label="Buscar"
+            className="input-field pl-9"
+            placeholder="Buscar por código, nome da etapa, ação ou texto da fala…"
+            value={filtro.busca}
+            onChange={(e) => mudar({ busca: e.target.value })}
+          />
+        </label>
+        </div>
+        <p className="card-footer">
+          {visiveis.size} de {cards.length} regras. Nas mensagens use {"{cliente}"}, {"{empreendimento}"}, {"{unidade}"}, {"{observacao}"} e {"{financiamento}"}.
+        </p>
+      </div>
+
+      {visiveis.size === 0 && <p className="p-6 text-center text-sm text-ink-muted">Nenhuma regra com esse filtro.</p>}
+      {cards.map((r) => (
+        // Escondido em vez de desmontado: filtrar não descarta o que está sendo digitado. A chave
+        // muda quando a regra é salva, e o card relê o que ficou gravado.
+        <div key={`${r.id}:${r.ultimaAlteracao?.em ?? ""}`} className={cn(!visiveis.has(r.id) && "hidden")}>
+          <CartaoRegraEtapa regra={r} colaboradores={colaboradores} pracas={pracas} produtos={produtos} onSalvar={salvar} onRemover={remover} />
+        </div>
+      ))}
+    </div>
+  );
+}

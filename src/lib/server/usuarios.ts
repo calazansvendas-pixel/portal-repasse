@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { autenticar, type Autenticado } from "@/lib/server/tarefasManuais";
+import { autenticar, type Autenticado } from "@/lib/server/autenticar";
 import type { PermissoesPorCargo } from "@/lib/auth/cargos";
 import { temMenu, type MenusPorCargo } from "@/lib/auth/menus";
 import type { DadosPessoais } from "@/lib/utils/cadastro";

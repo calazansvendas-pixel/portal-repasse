@@ -100,10 +100,7 @@ export function rotuloCompleto(p: { cargo?: string | null; role?: Role | null; e
 
 export const PERMISSOES = [
   { id: "gerenciarUsuarios", nome: "Gerenciar Cadastro de Usuários / Aprovar Acessos / Alterar Cargos", curto: "Usuários" },
-  { id: "importarPlanilhas", nome: "Importar Planilhas / Executar Auditoria", curto: "Importar" },
-  { id: "editarMotorRegras", nome: "Editar Motor de Regras / Criar ou Alterar Gatilhos", curto: "Regras" },
-  { id: "editarParametros", nome: "Editar Parâmetros Comerciais / Empreendimentos / Praças", curto: "Parâmetros" },
-  { id: "transferirTarefas", nome: "Transferir / Reatribuir Tarefas de Outros Colaboradores", curto: "Transferir" },
+  { id: "editarParametros", nome: "Editar Parâmetros Comerciais / Empreendimentos", curto: "Parâmetros" },
   { id: "exportarRelatorios", nome: "Exportar Relatórios Executivos", curto: "Exportar" },
 ] as const;
 
@@ -121,27 +118,30 @@ const TODAS = PERMISSOES.map((p) => p.id);
 /** Padrão por perfil operacional: reproduz o que cada função já podia fazer antes dos cargos. */
 const PADRAO_POR_ROLE: Record<Role, PermissaoId[]> = {
   gerencia: TODAS,
-  coordenador: ["importarPlanilhas", "transferirTarefas", "exportarRelatorios"],
+  coordenador: ["exportarRelatorios"],
   analista: ["exportarRelatorios"],
   assistente: [],
   corretor: [],
 };
 
-/** Padrão de fábrica de um cargo. Gerenciar usuários nasce só com Dono e Administrador. */
+/** Padrão de fábrica de um cargo. */
 export function padraoDoCargo(cargo: CargoId): MapaPermissoes {
-  const padrao = mapa(PADRAO_POR_ROLE[roleDoCargo(cargo)]);
-  padrao.gerenciarUsuarios = cargo === "dono" || cargo === "administrador";
-  return padrao;
+  return mapa(PADRAO_POR_ROLE[roleDoCargo(cargo)]);
 }
 
-/** Permissões que nunca podem ser desligadas naquele cargo. */
-export function permissaoTravada(cargo: string | null | undefined, permissao: PermissaoId): boolean {
-  return cargo === "dono" || (cargo === "administrador" && permissao === "gerenciarUsuarios");
+/**
+ * Administração e gerência (Dono, Administrador, Diretores, Gerentes, a "Gerência" legada e o e-mail
+ * do Dono) têm acesso total, sempre: vence qualquer valor gravado no perfil ou no padrão do cargo.
+ */
+export function ehGestao(p: { cargo?: string | null; role?: Role | null; email?: string | null }): boolean {
+  if (p.email?.toLowerCase() === EMAIL_DONO) return true;
+  return ehCargo(p.cargo) ? roleDoCargo(p.cargo) === "gerencia" : p.role === "gerencia";
 }
 
 interface BasePermissoes {
   cargo?: string | null;
   role?: Role | null;
+  email?: string | null;
   permissoesIndividuais?: PermissoesParciais | null;
 }
 
@@ -152,17 +152,16 @@ export function padraoDoPerfil(p: BasePermissoes, salvas: PermissoesPorCargo = {
 }
 
 export function calcularPermissoes(p: BasePermissoes, salvas: PermissoesPorCargo = {}): MapaPermissoes {
-  const resultado = { ...padraoDoPerfil(p, salvas), ...(p.permissoesIndividuais ?? {}) };
-  for (const { id } of PERMISSOES) if (permissaoTravada(p.cargo, id)) resultado[id] = true;
-  return resultado;
+  if (ehGestao(p)) return mapa(TODAS);
+  return { ...padraoDoPerfil(p, salvas), ...(p.permissoesIndividuais ?? {}) };
 }
 
 /** O que o perfil pode fazer agora: o valor gravado pelo painel ou, sem ele, o padrão. */
 export function temPermissao(
-  perfil: Pick<UserProfile, "cargo" | "role" | "permissoesIndividuais" | "permissoesEfetivas">,
+  perfil: Pick<UserProfile, "cargo" | "role" | "permissoesIndividuais" | "permissoesEfetivas"> & { email?: string | null },
   permissao: PermissaoId
 ): boolean {
-  return perfil.permissoesEfetivas?.[permissao] ?? calcularPermissoes(perfil)[permissao];
+  return ehGestao(perfil) || (perfil.permissoesEfetivas?.[permissao] ?? calcularPermissoes(perfil)[permissao]);
 }
 
 // ------------------------------------------------------------------------------------ hierarquia

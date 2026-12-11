@@ -21,9 +21,16 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "Portal de Repasse",
   description: "Gestão da esteira comercial imobiliária Morar Construtora e Incorporadora.",
+  // Pacote oficial da Skill app-morar, em public/.
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/icon.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
 };
 
-// Os ícones (favicon.ico, icon.png e apple-icon.png em src/app) viram <link> automaticamente.
 export const viewport: Viewport = { themeColor: "#006B3F" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

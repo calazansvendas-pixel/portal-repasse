@@ -14,13 +14,13 @@ export function ThemeToggle({ className }: { className?: string }) {
       aria-label={theme === "light" ? "Ativar modo escuro" : "Ativar modo claro"}
       title={theme === "light" ? "Modo escuro" : "Modo claro"}
       className={cn(
-        "flex h-11 w-11 items-center justify-center rounded-md border border-border",
+        "flex h-9 w-9 items-center justify-center rounded-[8px] border border-morar-field",
         "bg-surface text-ink-secondary transition-colors hover:bg-surface-soft",
         "dark:border-white/15 dark:bg-[#1B1E17] dark:text-white/80 dark:hover:bg-white/5",
         className
       )}
     >
-      {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
+      {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
     </button>
   );
 }

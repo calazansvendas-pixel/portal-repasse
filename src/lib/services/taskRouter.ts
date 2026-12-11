@@ -1,32 +1,107 @@
-import { normalize } from "@/lib/auth/roles";
+// Quem recebe uma pasta e o que falar, a partir das regras do Painel de Controle das 26 Etapas.
+// Módulo puro: ainda não há importação nem fila de cards no app; quando houver, entram por aqui.
+import { chaveNome, ehGeral, regraPadrao, type Regra } from "@/lib/etapas/regras";
+import { etapaDoCatalogo } from "@/lib/etapas/catalogo";
+import { PARAMETROS_PADRAO, reais, type Parametros } from "@/lib/parametros";
+
+export interface Pasta {
+  /** "2.05" ou "2.05 - Crédito Aprovado". */
+  etapa: string;
+  produto?: string | null;
+  praca?: string | null;
+  cliente?: string | null;
+  unidade?: string | null;
+  observacao?: string | null;
+  financiamento?: string | null;
+}
+
+export interface Roteamento {
+  regra: Regra;
+  /** 1 = etapa + produto; 2 = etapa + praça; 3 = regra geral. */
+  prioridade: 1 | 2 | 3;
+}
+
+export const codigoDaEtapa = (etapa: string) => etapa.trim().match(/^\d+\.\d+/)?.[0] ?? "";
 
 /**
- * Utilitários de etapa compartilhados pelo motor de auditoria (auditEngine.ts) e pelo Motor de
- * Regras Dinâmicas (dynamicRuleEngine.ts).
- *
- * As regras de geração de tarefa em si (o que dispara, para quem, com qual texto) não vivem
- * mais aqui: desde a migração para o Motor de Regras Dinâmicas, toda tarefa nasce de uma regra
- * cadastrada em `regras_auditoria` (ver dynamicRuleEngine.ts). Este arquivo guarda só a
- * classificação de etapa que continua sendo lógica estrutural do motor (fim de esteira).
+ * Prioridade: 1) etapa + produto exato; 2) etapa + praça do empreendimento; 3) regra geral da etapa
+ * (ou a sugestão padrão, se ninguém salvou). null = etapa fora das 26.
  */
+export function rotearPasta(
+  regras: Regra[],
+  pasta: Pasta,
+  /** Catálogo: a praça de um empreendimento vale mais que a que vier na pasta. */
+  empreendimentos: { nome: string; praca: string }[] = []
+): Roteamento | null {
+  const codigo = codigoDaEtapa(pasta.etapa);
+  if (!etapaDoCatalogo(codigo)) return null;
+  const produto = chaveNome(pasta.produto ?? "");
+  const praca = chaveNome(empreendimentos.find((e) => chaveNome(e.nome) === produto)?.praca || pasta.praca || "");
+  const daEtapa = regras.filter((r) => r.codigo === codigo);
+  const naPraca = (r: Regra) => !!praca && chaveNome(r.praca) === praca;
 
-/** Fim de esteira: etapas 9.xx ou indicativo de venda imputada — a pasta é arquivada. */
-export function ehFimDeEsteira(etapa: string | null | undefined): boolean {
-  const e = (etapa ?? "").trim();
-  return /^9\./.test(e) || normalize(e).includes("imputad");
+  const doProduto = daEtapa.filter((r) => !!produto && chaveNome(r.produto) === produto && (!chaveNome(r.praca) || naPraca(r)));
+  // Entre regras do mesmo produto, a que também acerta a praça é a mais específica.
+  const porProduto = doProduto.find(naPraca) ?? doProduto[0];
+  if (porProduto) return { regra: porProduto, prioridade: 1 };
+  const porPraca = daEtapa.find((r) => !chaveNome(r.produto) && naPraca(r));
+  if (porPraca) return { regra: porPraca, prioridade: 2 };
+  return { regra: daEtapa.find(ehGeral) ?? regraPadrao(codigo), prioridade: 3 };
 }
 
-function contemAlgumTermo(observacaoNormalizada: string, termos: string[]): string | null {
-  for (const termo of termos) {
-    const escapado = termo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp(`\\b${escapado}\\b`, "i").test(observacaoNormalizada)) return termo;
-  }
-  return null;
+// "Conforme conversamos por telefone, " e variações, para tirar quando não houve ligação.
+const FRASE_LIGACAO =
+  /(?:conforme|como)\s+(?:nós\s+)?(?:conversamos|falamos|combinamos|alinhamos)(?:\s+agora\s+há\s+pouco)?\s+(?:por\s+telefone|na\s+(?:nossa\s+)?ligação|ao\s+telefone)\s*[,:;.]?\s*|formalizando\s+(?:a\s+)?nossa\s+(?:conversa|ligação)(?:\s+por\s+telefone)?(?=\s*[,:;.]|\s+sobre)\s*[,:;.]?\s*/gi;
+
+/** Palavras que passam a minúscula quando a frase da ligação entra antes delas (nomes ficam como estão). */
+const MINUSCULAS = new Set(["a", "o", "as", "os", "há", "na", "no", "sobre", "estamos", "passando", "identificamos", "precisamos", "vamos", "segue", "seguem", "ainda", "consegue", "solicitamos"]);
+
+const maiusculaInicial = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * Sem ligação, nenhuma frase que dê a entender que houve uma. Com ligação, ela entra logo depois da
+ * saudação.
+ */
+export function aplicarLigacao(mensagem: string, falouPorTelefone: boolean): string {
+  const limpa = mensagem
+    .replace(FRASE_LIGACAO, "")
+    // Recompõe a maiúscula do começo da frase que ficou.
+    .replace(/(^|[.!?]\s+|\n)(\p{Ll})/gu, (_, antes: string, letra: string) => antes + letra.toUpperCase());
+  if (!falouPorTelefone) return limpa;
+
+  const saudacao = limpa.match(/(?:^|\n)(?:olá|oi|bom dia|boa tarde|boa noite)[^.!?\n]*[.!?]\s*/i);
+  const corte = saudacao ? saudacao.index! + saudacao[0].length : 0;
+  const resto = limpa.slice(corte);
+  const primeira = resto.match(/^\p{L}+/u)?.[0] ?? "";
+  const continuacao = MINUSCULAS.has(primeira.toLowerCase()) ? resto.charAt(0).toLowerCase() + resto.slice(1) : maiusculaInicial(resto);
+  return `${limpa.slice(0, corte)}Conforme conversamos por telefone, ${continuacao}`;
 }
 
-const TERMOS_QUALIFICACAO = ["apontamento", "restricao"];
+/** A mensagem da regra, com os dados da pasta e os parâmetros comerciais. */
+export function montarMensagem(
+  regra: Pick<Regra, "mensagens">,
+  pasta: Pasta,
+  opcoes: { modo?: string; falouPorTelefone?: boolean; parametros?: Parametros } = {}
+): string {
+  const { modo, falouPorTelefone = false, parametros = PARAMETROS_PADRAO } = opcoes;
+  let modelo = (modo && regra.mensagens[modo]) || Object.values(regra.mensagens)[0] || "";
+  modelo = aplicarLigacao(modelo, falouPorTelefone);
+  const observacao = pasta.observacao?.trim() ?? "";
+  // Sem observação, o bloco "Observação:" some por inteiro.
+  if (!observacao) modelo = modelo.replace(/\n*(?:Observação:\s*)?\{observacao\}/g, "");
 
-/** Reaproveitado pelas métricas estratégicas da Gerência (Taxa de Vazamento de Funil). */
-export function contemQualificacaoRuim(observacao: string): boolean {
-  return contemAlgumTermo(normalize(observacao), TERMOS_QUALIFICACAO) !== null;
+  const valores: Record<string, string> = {
+    "{cliente}": pasta.cliente?.trim() || "cliente",
+    "{empreendimento}": pasta.produto?.trim() || "empreendimento não informado",
+    "{unidade}": pasta.unidade?.trim() || "não informada",
+    "{financiamento}": pasta.financiamento?.trim() || "financiamento não informado",
+    "{taxaMCMV}": reais(parametros.taxaAssinaturaMCMV),
+    "{taxaSBPE}": reais(parametros.taxaAssinaturaSBPE),
+    "{observacao}": observacao,
+  };
+  // Uma passada só: o que vier dentro da observação não é tratado como placeholder.
+  return modelo
+    .replace(/\{(?:cliente|empreendimento|unidade|financiamento|taxaMCMV|taxaSBPE|observacao)\}/g, (m) => valores[m])
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }

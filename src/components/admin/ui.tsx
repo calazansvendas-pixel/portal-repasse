@@ -34,13 +34,13 @@ export function Secao({
         type="button"
         onClick={() => setEscolha(!aberta)}
         aria-expanded={aberta}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-surface-soft sm:px-5 dark:hover:bg-white/5"
+        className={cn("card-header flex w-full items-center justify-between gap-3 text-left hover:bg-morar-soft", !aberta && "border-b-0")}
       >
         <span className="min-w-0">
           <span className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-bold text-ink-primary dark:text-white">{titulo}</h2>
+            <h2 className="section-label">{titulo}</h2>
             {contagem !== undefined && (
-              <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-bold tabular-nums text-brand-900">
+              <span className="rounded-full bg-brand-100 px-2 py-1 text-[11px] font-bold tabular-nums text-brand-900">
                 {contagem}
               </span>
             )}
@@ -49,7 +49,7 @@ export function Secao({
         </span>
         <Seta size={18} strokeWidth={2} className="shrink-0 text-ink-muted" aria-label={aberta ? "Recolher" : "Expandir"} />
       </button>
-      {aberta && <div className="border-t border-border dark:border-white/10">{children}</div>}
+      {aberta && <div>{children}</div>}
     </section>
   );
 }
@@ -57,10 +57,12 @@ export function Secao({
 type Tom = "contorno" | "verde" | "editar" | "perigo";
 
 const TONS: Record<Tom, string> = {
-  contorno: "border-border text-ink-secondary hover:border-status-danger/50 hover:text-status-danger dark:border-white/15 dark:text-white/70",
-  verde: "border-brand-primary bg-brand-primary text-white hover:bg-brand-primaryDark",
-  editar: "border-brand-200 text-brand-primary hover:bg-brand-100 dark:border-white/20 dark:text-brand-300 dark:hover:bg-white/5",
-  perigo: "border-status-danger bg-status-danger text-white hover:opacity-90",
+  contorno:
+    "border-morar-field bg-white px-4 text-[#374151] hover:border-status-danger/50 hover:text-status-danger dark:border-white/15 dark:bg-transparent dark:text-white/70",
+  verde: "border-morar-primary bg-morar-primary px-4 text-white shadow-sm hover:bg-morar-hover",
+  editar:
+    "border-morar-field bg-white px-4 text-[#1F2937] hover:bg-morar-soft dark:border-white/20 dark:bg-transparent dark:text-brand-300 dark:hover:bg-white/5",
+  perigo: "border-status-danger bg-status-danger px-4 text-white shadow-sm hover:opacity-90",
 };
 
 export function Botao({ tom = "contorno", className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { tom?: Tom }) {
@@ -69,7 +71,7 @@ export function Botao({ tom = "contorno", className, ...props }: ButtonHTMLAttri
       type="button"
       {...props}
       className={cn(
-        "inline-flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+        "inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-[8px] border text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
         TONS[tom],
         className
       )}
@@ -79,21 +81,21 @@ export function Botao({ tom = "contorno", className, ...props }: ButtonHTMLAttri
 
 export function PilulaCargo({ children }: { children: ReactNode }) {
   return (
-    <span className="inline-block rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-bold text-brand-900">{children}</span>
+    <span className="inline-block rounded-full bg-brand-100 px-2 py-1 text-[11px] font-bold text-brand-900">{children}</span>
   );
 }
 
 const STATUS: Record<StatusConta, { rotulo: string; classe: string }> = {
-  ativo: { rotulo: "Ativo", classe: "bg-status-success/10 text-status-success" },
-  pendente: { rotulo: "Pendente", classe: "bg-status-warning/15 text-status-warning" },
-  pausado: { rotulo: "Pausado", classe: "bg-surface-soft text-ink-secondary dark:bg-white/10 dark:text-white/70" },
-  excluido: { rotulo: "Excluído", classe: "bg-status-danger/10 text-status-danger" },
+  ativo: { rotulo: "Ativo", classe: "border-transparent bg-status-success/10 text-status-success" },
+  pendente: { rotulo: "Pendente", classe: "badge-alerta" },
+  pausado: { rotulo: "Pausado", classe: "border-morar-field bg-surface-soft text-ink-secondary dark:bg-white/10 dark:text-white/70" },
+  excluido: { rotulo: "Excluído", classe: "badge-critico" },
 };
 
 export function PilulaStatus({ status, recusado }: { status: StatusConta; recusado?: boolean }) {
   const { rotulo, classe } = STATUS[status];
   return (
-    <span className={cn("inline-block rounded-full px-2 py-0.5 text-[11px] font-bold", classe)}>
+    <span className={cn("badge", classe)}>
       {status === "excluido" && recusado ? "Recusado" : rotulo}
     </span>
   );
@@ -134,5 +136,5 @@ export function Interruptor({
 }
 
 export function Rotulo({ children }: { children: ReactNode }) {
-  return <span className="mb-1.5 block text-xs font-semibold text-ink-secondary dark:text-white/70">{children}</span>;
+  return <span className="mb-2 block text-xs font-semibold text-ink-secondary dark:text-white/70">{children}</span>;
 }

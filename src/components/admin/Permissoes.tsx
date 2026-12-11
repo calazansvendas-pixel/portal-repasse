@@ -8,7 +8,7 @@ import {
   calcularPermissoes,
   nomeDoCargo,
   padraoDoCargo,
-  permissaoTravada,
+  ehGestao,
   roleDoCargo,
   rotuloCompleto,
   statusDoPerfil,
@@ -19,7 +19,6 @@ import {
 import {
   MENUS,
   calcularMenus,
-  menuTravado,
   motivoIndisponivel,
   temMenu,
   type MenuId,
@@ -37,7 +36,7 @@ export function MatrizPermissoes({ usuarios, todos, eu, admin }: { usuarios: Usu
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[1220px] border-collapse text-xs">
+      <table className="w-full min-w-[640px] border-collapse text-xs">
         <thead>
           <tr className="text-[10px] font-bold uppercase tracking-wide text-ink-muted">
             <th rowSpan={2} className="sticky left-0 z-10 bg-surface px-4 py-2 text-left sm:px-5 dark:bg-[#1B1E17]">
@@ -80,15 +79,15 @@ export function MatrizPermissoes({ usuarios, todos, eu, admin }: { usuarios: Usu
             const ajustado = Object.keys({ ...u.permissoesIndividuais, ...u.menusPermitidos }).length > 0;
             return (
               <tr key={u.uid} className="border-t border-border dark:border-white/10">
-                <td className="sticky left-0 z-10 max-w-[200px] bg-surface px-4 py-2.5 sm:px-5 dark:bg-[#1B1E17]">
+                <td className="sticky left-0 z-10 max-w-[200px] bg-surface px-4 py-3 sm:px-5 dark:bg-[#1B1E17]">
                   <p className="truncate font-bold text-ink-primary dark:text-white">{u.nome}</p>
                   <p className="truncate text-[11px] text-ink-muted" title={rotuloCompleto(u)}>{rotuloCompleto(u)}</p>
                 </td>
                 {PERMISSOES.map((p) => {
-                  const travada = permissaoTravada(u.cargo, p.id);
+                  const travada = ehGestao(u);
                   const semDireito = !efetivas[p.id] && !temPermissao(eu, p.id);
                   return (
-                    <td key={p.id} className="px-2 py-2.5 text-center">
+                    <td key={p.id} className="px-2 py-3 text-center">
                       <Interruptor
                         rotulo={`${u.nome}: ${p.nome}`}
                         ligado={efetivas[p.id]}
@@ -100,11 +99,11 @@ export function MatrizPermissoes({ usuarios, todos, eu, admin }: { usuarios: Usu
                   );
                 })}
                 {MENUS.map((m, i) => {
-                  const travado = menuTravado(u.cargo, m.id);
+                  const travado = ehGestao(u);
                   const motivo = motivoIndisponivel(m.id, u.role, efetivas);
                   const semDireito = !menus[m.id] && !temMenu(eu, m.id);
                   return (
-                    <td key={m.id} className={`px-2 py-2.5 text-center ${i === 0 ? "border-l border-border dark:border-white/10" : ""}`}>
+                    <td key={m.id} className={`px-2 py-3 text-center ${i === 0 ? "border-l border-border dark:border-white/10" : ""}`}>
                       <Interruptor
                         rotulo={`${u.nome}: ${m.curto}`}
                         ligado={menus[m.id]}
@@ -118,7 +117,7 @@ export function MatrizPermissoes({ usuarios, todos, eu, admin }: { usuarios: Usu
                     </td>
                   );
                 })}
-                <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                <td className="whitespace-nowrap px-3 py-3 text-right">
                   {!trava && ajustado && (
                     <button
                       type="button"
@@ -152,7 +151,7 @@ export function PermissoesDoCargo({ usuarios, eu, admin }: { usuarios: UsuarioPa
   const atuais = { ...padraoDoCargo(cargo), ...admin.permissoesPorCargo[cargo], ...rascunho };
   const role = roleDoCargo(cargo);
   const comTravas = { ...atuais };
-  for (const { id } of PERMISSOES) if (permissaoTravada(cargo, id)) comTravas[id] = true;
+  for (const { id } of PERMISSOES) if (ehGestao({ cargo })) comTravas[id] = true;
   const menus = calcularMenus({ cargo, role }, { [cargo]: comTravas }, { [cargo]: { ...admin.menusPorCargo[cargo], ...rascunhoMenus } });
   const afetados = usuarios.filter((u) => u.cargo === cargo && ["ativo", "pausado"].includes(statusDoPerfil(u))).length;
 
@@ -202,8 +201,8 @@ export function PermissoesDoCargo({ usuarios, eu, admin }: { usuarios: UsuarioPa
             <span>{p.nome}</span>
             <Interruptor
               rotulo={p.nome}
-              ligado={permissaoTravada(cargo, p.id) || atuais[p.id]}
-              desabilitado={permissaoTravada(cargo, p.id)}
+              ligado={ehGestao({ cargo }) || atuais[p.id]}
+              desabilitado={ehGestao({ cargo })}
               onChange={(ligado) => {
                 setRascunho((r) => ({ ...r, [p.id]: ligado }));
                 setMensagem(null);
@@ -213,16 +212,16 @@ export function PermissoesDoCargo({ usuarios, eu, admin }: { usuarios: UsuarioPa
         ))}
       </ul>
       <fieldset className="max-w-2xl border-t border-border pt-4 dark:border-white/10">
-        <legend className="float-left mb-1 text-xs font-bold uppercase tracking-wide text-ink-muted">Menus Visíveis na Barra Lateral</legend>
+        <legend className="section-label float-left mb-1">Menus Visíveis na Barra Lateral</legend>
         <ul className="clear-both flex flex-col gap-1">
           {MENUS.map((m) => {
-            const travado = menuTravado(cargo, m.id);
+            const travado = ehGestao({ cargo });
             const motivo = motivoIndisponivel(m.id, role, comTravas);
             const semDireito = !menus[m.id] && !temMenu(eu, m.id);
             const bloqueado = travado || !!motivo || semDireito;
             return (
               <li key={m.id}>
-                <label className={`flex min-h-[32px] items-center gap-2.5 text-xs text-ink-primary dark:text-white ${bloqueado ? "cursor-not-allowed" : "cursor-pointer"}`}>
+                <label className={`flex min-h-[32px] items-center gap-3 text-xs text-ink-primary dark:text-white ${bloqueado ? "cursor-not-allowed" : "cursor-pointer"}`}>
                   <input
                     type="checkbox"
                     className="h-4 w-4 shrink-0 accent-brand-primary disabled:opacity-40"
@@ -236,7 +235,7 @@ export function PermissoesDoCargo({ usuarios, eu, admin }: { usuarios: UsuarioPa
                   <span>
                     {m.nome}
                     {(travado || motivo || semDireito) && (
-                      <span className="ml-1.5 text-[11px] text-ink-muted">
+                      <span className="ml-2 text-[11px] text-ink-muted">
                         · {travado ? "sempre liberado" : (motivo ?? "você não tem esse menu para liberar")}
                       </span>
                     )}
@@ -248,7 +247,7 @@ export function PermissoesDoCargo({ usuarios, eu, admin }: { usuarios: UsuarioPa
         </ul>
       </fieldset>
       {mensagem && <p className={`text-xs ${mensagem.ok ? "text-status-success" : "text-status-danger"}`}>{mensagem.texto}</p>}
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3 dark:border-white/10">
+      <div className="card-footer -mx-4 -mb-4 flex flex-wrap items-center justify-end gap-2 sm:-mx-5 sm:-mb-5">
         {confirmando ? (
           <>
             <span className="text-xs font-semibold text-status-warning">

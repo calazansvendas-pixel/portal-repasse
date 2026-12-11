@@ -8,6 +8,19 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        // Tokens oficiais do Design System (ver CLAUDE.md, seção 1). Telas novas usam estes.
+        morar: {
+          bg: "#F7F9F8",
+          primary: "#006B3F",
+          hover: "#004F32",
+          support: "#14915B",
+          soft: "#F3FAF6",
+          tint: "#E5F3EB",
+          border: "#E2E8E5",
+          field: "#DCE3DF",
+          panel: "#F8FAF9",
+          divider: "#E8ECEA",
+        },
         brand: {
           primary: "#006B3F",
           primaryDark: "#004F32",
@@ -26,7 +39,7 @@ const config: Config = {
         },
         surface: {
           DEFAULT: "#FFFFFF",
-          soft: "#F8F9F8",
+          soft: "#F7F9F8",
           green: "#F3FAF6",
         },
         ink: {
@@ -36,7 +49,7 @@ const config: Config = {
           inverse: "#FFFFFF",
         },
         border: {
-          DEFAULT: "#E5E8E6",
+          DEFAULT: "#E2E8E5",
         },
         status: {
           success: "#168653",
@@ -73,7 +86,7 @@ const config: Config = {
         24: "96px",
       },
       boxShadow: {
-        sm: "0 2px 8px rgba(0,0,0,.06)",
+        sm: "0 1px 4px rgba(0,0,0,.04)",
         md: "0 8px 24px rgba(0,0,0,.08)",
       },
       maxWidth: {

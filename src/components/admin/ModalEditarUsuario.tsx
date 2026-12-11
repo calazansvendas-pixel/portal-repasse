@@ -9,7 +9,7 @@ import {
   ROTULO_LEGADO,
   calcularPermissoes,
   ehCargo,
-  permissaoTravada,
+  ehGestao,
   roleDoCargo,
   rotuloCompleto,
   rotuloDoPerfil,
@@ -19,7 +19,6 @@ import {
 import {
   MENUS,
   calcularMenus,
-  menuTravado,
   motivoIndisponivel,
   temMenu,
   type MenusParciais,
@@ -29,8 +28,74 @@ import type { UsuarioPainel } from "@/lib/server/usuarios";
 import type { UserProfile } from "@/lib/types";
 import { mascaraCpf, mascaraTelefone } from "@/lib/utils/cadastro";
 import { hojeISO } from "@/lib/utils/dates";
+import { PRACAS_SUGERIDAS } from "@/lib/empreendimentos";
+import { useEmpreendimentos } from "@/lib/hooks/useEmpreendimentos";
 import type { Admin } from "./useAdmin";
 import { Botao, Interruptor, PRACAS, Rotulo } from "./ui";
+
+/** Marca as opções da lista. Sem `aviso`, dá para incluir um nome que não está nela. */
+function Vinculos({
+  rotulo,
+  sugestoes,
+  valor,
+  onChange,
+  aviso,
+}: {
+  rotulo: string;
+  sugestoes: string[];
+  valor: string[];
+  onChange: (v: string[]) => void;
+  /** Lista fechada (catálogo): este texto aparece no lugar do campo "Outro". */
+  aviso?: string;
+}) {
+  const [novo, setNovo] = useState("");
+  const opcoes = [...new Set([...sugestoes, ...valor])];
+  function incluir() {
+    const nome = novo.trim();
+    if (nome && !valor.includes(nome)) onChange([...valor, nome]);
+    setNovo("");
+  }
+  return (
+    <div>
+      <Rotulo>{rotulo}</Rotulo>
+      <div className="flex flex-wrap gap-2">
+        {opcoes.map((o) => {
+          const ligado = valor.includes(o);
+          return (
+            <button
+              key={o}
+              type="button"
+              aria-pressed={ligado}
+              onClick={() => onChange(ligado ? valor.filter((x) => x !== o) : [...valor, o])}
+              className={`pill ${ligado ? "pill-ativa" : "pill-inativa"}`}
+            >
+              {o}
+            </button>
+          );
+        })}
+      </div>
+      {aviso && <p className="mt-2 text-[11px] text-ink-muted">{aviso}</p>}
+      <div className={aviso ? "hidden" : "mt-2 flex gap-2"}>
+        <input
+          aria-label={`Outro nome em ${rotulo}`}
+          className="input-field min-w-0 flex-1"
+          placeholder="Outro (digite e clique em Incluir)"
+          value={novo}
+          onChange={(e) => setNovo(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              incluir();
+            }
+          }}
+        />
+        <Botao onClick={incluir} disabled={!novo.trim()}>
+          Incluir
+        </Botao>
+      </div>
+    </div>
+  );
+}
 
 /** "Editar cadastro": dados, cargo + Superior Hierárquico (obrigatório) e permissões individuais. */
 export function ModalEditarUsuario({
@@ -58,6 +123,9 @@ export function ModalEditarUsuario({
   const [cargo, setCargo] = useState<string>(usuario.cargo ?? "");
   const [praca, setPraca] = useState<string>(usuario.praca ?? "");
   const [superiorId, setSuperiorId] = useState(usuario.superiorId ?? "");
+  const [pracasAtuacao, setPracasAtuacao] = useState(usuario.pracasAtuacao ?? []);
+  const [produtosAtuacao, setProdutosAtuacao] = useState(usuario.produtosAtuacao ?? []);
+  const catalogo = useEmpreendimentos();
   const [individuais, setIndividuais] = useState<PermissoesParciais>(usuario.permissoesIndividuais ?? {});
   const [mexeuPermissoes, setMexeuPermissoes] = useState(false);
   const [menusIndividuais, setMenusIndividuais] = useState<MenusParciais>(usuario.menusPermitidos ?? {});
@@ -87,7 +155,7 @@ export function ModalEditarUsuario({
     e.preventDefault();
     setErro(null);
     if (!proprio && cargo !== "dono" && !superiorId) return setErro("Escolha o Superior Hierárquico.");
-    if (roleFinal === "assistente" && !praca) return setErro("Escolha a praça (quadro de tarefas) deste assistente.");
+    if (roleFinal === "assistente" && !praca) return setErro("Escolha a praça deste assistente.");
     setSalvando(true);
     const falha = await admin.agir(
       usuario.uid,
@@ -97,6 +165,8 @@ export function ModalEditarUsuario({
         cargo: cargo || null,
         praca: roleFinal === "assistente" ? praca : null,
         superiorId: superiorId || null,
+        pracasAtuacao,
+        produtosAtuacao,
         ...(mexeuPermissoes ? { permissoesIndividuais: individuais } : {}),
         ...(mexeuMenus ? { menusPermitidos: menusIndividuais } : {}),
       },
@@ -111,7 +181,7 @@ export function ModalEditarUsuario({
 
   return (
     <Modal titulo={`Editar cadastro de ${usuario.nome}`} onClose={onFechar}>
-      <p className="-mt-3 mb-4 break-all text-xs text-ink-muted">E-mail: {usuario.email} (login não editável por aqui)</p>
+      <p className="mb-4 break-all text-xs text-ink-muted">E-mail: {usuario.email} (login não editável por aqui)</p>
       <form onSubmit={salvar} noValidate className="flex flex-col gap-4">
         <label className="block">
           <Rotulo>Nome completo</Rotulo>
@@ -176,7 +246,7 @@ export function ModalEditarUsuario({
           </label>
           {roleFinal === "assistente" && (
             <label className="block min-w-0">
-              <Rotulo>Praça (quadro de tarefas) *</Rotulo>
+              <Rotulo>Praça *</Rotulo>
               <select className="input-field" value={praca} disabled={proprio} onChange={(e) => setPraca(e.target.value)}>
                 <option value="">Selecione a praça</option>
                 {PRACAS.map((p) => (
@@ -199,9 +269,21 @@ export function ModalEditarUsuario({
           </p>
         )}
 
+        <div className="flex flex-col gap-3 border-t border-border pt-4 dark:border-white/10">
+          <p className="text-[11px] text-ink-muted">Onde a pessoa atua (opcional).</p>
+          <Vinculos rotulo="Praças" sugestoes={PRACAS_SUGERIDAS} valor={pracasAtuacao} onChange={setPracasAtuacao} />
+          <Vinculos
+            rotulo="Empreendimentos / Produtos"
+            sugestoes={catalogo.ativos}
+            valor={produtosAtuacao}
+            onChange={setProdutosAtuacao}
+            aviso={catalogo.erro ?? (catalogo.loading ? "Carregando o catálogo…" : "Para incluir um nome, use a seção Empreendimentos / Produtos do Painel do Administrador.")}
+          />
+        </div>
+
         <fieldset className="border-t border-border pt-4 dark:border-white/10" disabled={proprio}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <legend className="float-left text-xs font-bold uppercase tracking-wide text-ink-muted">Permissões individuais</legend>
+            <legend className="section-label float-left">Permissões individuais</legend>
             {!proprio && Object.keys(individuais).length > 0 && (
               <button
                 type="button"
@@ -217,7 +299,7 @@ export function ModalEditarUsuario({
           </div>
           <ul className="clear-both flex flex-col gap-2">
             {PERMISSOES.map((p) => {
-              const travada = permissaoTravada(cargo, p.id);
+              const travada = ehGestao({ ...usuario, cargo });
               const semDireito = !permissoes[p.id] && !temPermissao(eu, p.id);
               return (
                 <li key={p.id} className="flex items-center justify-between gap-3 text-xs text-ink-primary dark:text-white">
@@ -240,7 +322,7 @@ export function ModalEditarUsuario({
 
         <fieldset className="border-t border-border pt-4 dark:border-white/10" disabled={proprio}>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <legend className="float-left text-xs font-bold uppercase tracking-wide text-ink-muted">Menus visíveis na barra lateral</legend>
+            <legend className="section-label float-left">Menus visíveis na barra lateral</legend>
             {!proprio && Object.keys(menusIndividuais).length > 0 && (
               <button
                 type="button"
@@ -256,7 +338,7 @@ export function ModalEditarUsuario({
           </div>
           <ul className="clear-both flex flex-col gap-2">
             {MENUS.map((m) => {
-              const travado = menuTravado(cargo, m.id);
+              const travado = ehGestao({ ...usuario, cargo });
               const motivo = motivoIndisponivel(m.id, roleFinal, permissoes);
               const semDireito = !menus[m.id] && !temMenu(eu, m.id);
               return (

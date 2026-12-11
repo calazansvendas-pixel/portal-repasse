@@ -62,22 +62,10 @@ dos quadros de tarefas e do gráfico "Evolução Diária".
 > cria o índice certo em um clique — ou use a Firebase CLI (`firebase deploy
 > --only firestore:indexes`).
 
-## 4. Criar os 6 usuários iniciais
+## 4. Criar usuários
 
-O script `scripts/seed-users.mjs` cria os usuários no Firebase Auth **e** o
-perfil de cada um na coleção `users` do Firestore (role + praça).
-
-1. Abra `scripts/seed-users.mjs` e ajuste e-mails/senhas temporárias.
-2. Rode:
-
-```bash
-npm run seed:users
-```
-
-O script é idempotente (pode rodar de novo sem duplicar usuários). Cada
-pessoa deve trocar a senha temporária no primeiro login (tela de "esqueci
-minha senha" do Firebase, ou implemente um fluxo de troca obrigatória
-depois).
+Cada pessoa cria a própria conta em `/cadastro`. Ela nasce pendente, sem acesso,
+até ser aprovada no Painel do Administrador. Nenhuma senha fica no código.
 
 ## 5. Modelo de acesso (RBAC)
 

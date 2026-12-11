@@ -14,11 +14,11 @@ export default function LoginPage() {
   const status = profile ? statusDoPerfil(profile) : null;
   const liberado = status === "ativo" && profile?.ativo === true;
 
-  // Entra direto no primeiro menu da pessoa (sem menus, o painel explica a situação).
-  const destino = profile ? (primeiraRota(profile) ?? "/dashboard") : "/dashboard";
+  // Cada pessoa cai no primeiro menu liberado; sem nenhum, o painel mostra o aviso.
+  const destino = liberado ? primeiraRota(profile!) ?? "/painel-administrador" : null;
   useEffect(() => {
-    if (!loading && firebaseUser && liberado) router.replace(destino);
-  }, [loading, firebaseUser, liberado, destino, router]);
+    if (!loading && firebaseUser && destino) router.replace(destino);
+  }, [loading, firebaseUser, destino, router]);
 
   if (loading || liberado) return null;
   if (!firebaseUser) return <LoginForm />;

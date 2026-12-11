@@ -36,7 +36,7 @@ function SeletoresAprovacao({ eu, escolha, onChange }: { eu: UserProfile; escolh
       </label>
       {assistente && (
         <label className="block min-w-0">
-          <Rotulo>Praça (quadro de tarefas)</Rotulo>
+          <Rotulo>Praça</Rotulo>
           <select className="input-field" value={escolha.praca} onChange={(e) => onChange({ ...escolha, praca: e.target.value })}>
             <option value="" disabled>
               Selecione a praça
@@ -105,7 +105,7 @@ export function Pendentes({ usuarios, todos, eu, admin }: { usuarios: UsuarioPai
               </p>
             </div>
             <SeletoresAprovacao eu={eu} escolha={escolhaDe(u)} onChange={(e) => escolher(u.uid, e)} />
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               <Botao onClick={() => setVerId(u.uid)}>
                 <Eye size={14} /> Ver Cadastro
               </Botao>
@@ -117,7 +117,7 @@ export function Pendentes({ usuarios, todos, eu, admin }: { usuarios: UsuarioPai
 
       {vendo && (
         <Modal titulo={vendo.nome} onClose={() => setVerId(null)}>
-          <p className="-mt-3 mb-4 text-xs text-ink-muted">Cadastro aguardando aprovação</p>
+          <p className="mb-4 text-xs text-ink-muted">Cadastro aguardando aprovação</p>
           <dl className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
             {[
               ["Nome completo", vendo.nome],
@@ -130,7 +130,7 @@ export function Pendentes({ usuarios, todos, eu, admin }: { usuarios: UsuarioPai
               ["Cargo pretendido", nomeDoCargo(vendo.cargoPretendido)],
               ["Solicitado em", vendo.criadoEm ? formatDateTimeBR(vendo.criadoEm) : "—"],
             ].map(([rotulo, valor]) => (
-              <div key={rotulo as string} className="min-w-0 rounded-md border border-border bg-surface-soft p-2.5 dark:border-white/10 dark:bg-white/5">
+              <div key={rotulo as string} className="min-w-0 rounded-md border border-border bg-surface-soft p-3 dark:border-white/10 dark:bg-white/5">
                 <dt className="text-[10px] font-bold uppercase text-ink-muted">{rotulo}</dt>
                 <dd className="break-words font-semibold text-ink-primary dark:text-white">{valor || "—"}</dd>
               </div>

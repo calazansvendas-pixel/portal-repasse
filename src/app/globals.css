@@ -12,7 +12,7 @@
 
 @layer base {
   body {
-    @apply bg-surface-soft text-ink-primary font-body antialiased;
+    @apply bg-morar-bg font-body text-base leading-relaxed text-ink-primary antialiased;
   }
 
   .dark body {
@@ -22,42 +22,133 @@
   h1,
   h2,
   h3 {
-    @apply font-display;
+    @apply font-display font-bold;
   }
 }
 
+/* Design System Morar (ver CLAUDE.md, seção 1). Toda tela, aba ou modal usa estas classes. */
 @layer components {
   .surface-card {
-    @apply bg-surface border border-border rounded-lg shadow-sm;
+    @apply rounded-[12px] border border-morar-border bg-white shadow-sm;
   }
 
   .dark .surface-card {
-    @apply bg-[#1B1E17] border-white/10;
+    @apply border-white/10 bg-[#1B1E17];
+  }
+
+  /* Cabeçalho e rodapé internos. O card precisa de overflow-hidden para respeitar os cantos. */
+  .card-header {
+    @apply border-b border-morar-divider bg-morar-panel px-4 py-3 sm:px-5;
+  }
+
+  .dark .card-header {
+    @apply border-white/10 bg-white/5;
+  }
+
+  .card-footer {
+    @apply border-t border-morar-divider bg-morar-panel px-4 py-2 text-xs text-[#5A6560] sm:px-5;
+  }
+
+  .dark .card-footer {
+    @apply border-white/10 bg-white/5 text-white/60;
+  }
+
+  .section-label {
+    @apply font-display text-[11px] font-bold uppercase tracking-wider text-morar-primary;
+  }
+
+  .dark .section-label {
+    @apply text-brand-300;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-md bg-brand-primary px-4 h-12
-      text-sm font-semibold text-white transition-colors hover:bg-brand-primaryDark
-      disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex h-9 items-center justify-center gap-2 rounded-[8px] bg-morar-primary px-4
+      text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-morar-hover
+      disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-md border border-brand-primary
-      bg-transparent px-4 h-12 text-sm font-semibold text-brand-primary transition-colors
-      hover:bg-brand-50 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex h-9 items-center justify-center gap-2 rounded-[8px] border border-morar-field
+      bg-white px-4 text-[13px] font-semibold text-[#1F2937] transition-colors
+      hover:bg-morar-soft disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .dark .btn-secondary {
-    @apply hover:bg-white/5;
+    @apply border-white/20 bg-transparent text-brand-300 hover:bg-white/5;
+  }
+
+  /* Filtros rápidos e abas: .pill + .pill-ativa ou .pill-inativa */
+  .pill {
+    @apply inline-flex h-9 items-center justify-center whitespace-nowrap rounded-[8px] border px-3.5
+      text-[13px] font-medium transition-colors;
+  }
+
+  .pill-ativa {
+    @apply border-morar-primary bg-morar-primary text-white;
+  }
+
+  .pill-inativa {
+    @apply border-morar-field bg-white text-[#374151] hover:bg-morar-soft;
+  }
+
+  .dark .pill-inativa {
+    @apply border-white/15 bg-transparent text-white/70 hover:bg-white/5;
   }
 
   .input-field {
-    @apply h-12 w-full rounded-md border border-border bg-surface px-3 text-base sm:text-sm text-ink-primary
-      outline-none transition-shadow focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20;
+    @apply h-9 w-full rounded-[8px] border border-morar-field bg-white px-3 text-[13px] text-[#1F2937]
+      transition-shadow focus:border-morar-primary focus:outline-none focus:ring-2 focus:ring-morar-tint
+      disabled:opacity-60;
+  }
+
+  textarea.input-field {
+    @apply h-auto py-2 leading-relaxed;
+  }
+
+  /* Seta desenhada aqui; appearance-none tira a do navegador para nunca ficarem duas. */
+  select.input-field {
+    @apply appearance-none truncate pr-8;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235A6560' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 10px center;
+    background-repeat: no-repeat;
+    background-size: 14px;
+  }
+
+  /* Valor escolhido que merece destaque (Colaborador, Próxima etapa). */
+  .input-field.input-destaque {
+    @apply border-morar-primary bg-morar-soft font-semibold text-morar-primary;
+  }
+
+  /* Etiquetas de tom suave: .badge + .badge-alerta ou .badge-critico */
+  .badge {
+    @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold;
+  }
+
+  .badge-alerta {
+    @apply border-[#FCD34D] bg-[#FEF3C7] text-[#92400E];
+  }
+
+  .badge-critico {
+    @apply border-[#FCA5A5] bg-[#FEE2E2] text-[#B91C1C];
   }
 
   .dark .input-field {
-    @apply bg-[#1B1E17] border-white/15 text-white;
+    @apply border-white/15 bg-[#1B1E17] text-white focus:ring-white/10;
+  }
+
+  .dark .input-field.input-destaque {
+    @apply border-brand-300 bg-white/5 text-brand-300;
+  }
+}
+
+/* O Safari do iPhone dá zoom na tela ao focar um campo com fonte menor que 16px. */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 639px) {
+    input.input-field,
+    select.input-field,
+    textarea.input-field {
+      font-size: 16px;
+    }
   }
 }
 

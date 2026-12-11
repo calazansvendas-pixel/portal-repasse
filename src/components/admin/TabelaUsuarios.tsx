@@ -58,7 +58,7 @@ export function TabelaUsuarios({
               <div className="min-w-0">
                 <p className="truncate font-bold text-ink-primary dark:text-white" title={u.nome}>
                   {u.nome}
-                  {u.uid === eu.uid && <span className="ml-1.5 text-[10px] uppercase text-ink-muted">você</span>}
+                  {u.uid === eu.uid && <span className="ml-2 text-[10px] uppercase text-ink-muted">você</span>}
                 </p>
                 <p className="truncate text-ink-muted" title={u.email}>
                   {u.email}
@@ -82,7 +82,7 @@ export function TabelaUsuarios({
               </Celula>
               <Celula rotulo="Ações">
                 {confirmando === u.uid ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-status-danger">Excluir esta conta?</span>
                     <Botao
                       tom="perigo"
@@ -101,7 +101,7 @@ export function TabelaUsuarios({
                     <Undo2 size={14} /> Restaurar
                   </Botao>
                 ) : (
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-2">
                     <Botao tom="editar" disabled={!!trava} title={trava ?? undefined} onClick={() => onEditar(u)}>
                       <Pencil size={14} /> Editar
                     </Botao>

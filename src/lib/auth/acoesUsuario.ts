@@ -7,6 +7,7 @@ import {
   calcularPermissoes,
   descendentesDe,
   ehCargo,
+  ehGestao,
   nivelHierarquico,
   nomeDoCargo,
   roleDoCargo,
@@ -30,6 +31,8 @@ export type AcaoUsuario =
       superiorId?: string | null;
       permissoesIndividuais?: PermissoesParciais;
       menusPermitidos?: MenusParciais;
+      pracasAtuacao?: string[];
+      produtosAtuacao?: string[];
     }
   | { tipo: "permissoes"; permissoesIndividuais: PermissoesParciais; menusPermitidos?: MenusParciais };
 
@@ -47,7 +50,7 @@ const PROTEGIDOS = ["dono", "administrador"];
 
 /** Quem enxerga a base inteira; os demais gestores veem a própria árvore e os cadastros pendentes. */
 export function enxergaTodos(ator: UserProfile): boolean {
-  return nivelHierarquico(ator) <= 2;
+  return ehGestao(ator);
 }
 
 export function visiveisPara(ator: UserProfile, todos: UserProfile[]): UserProfile[] {
@@ -92,12 +95,18 @@ export function superioresPossiveis(alvoUid: string, todos: UserProfile[]): User
 
 const falha = (erro: string, status = 403): Resultado => ({ ok: false, erro, status });
 
-/** Campos que mudam juntos quando o cargo muda (perfil operacional e quadro de tarefas). */
+/** Lista de nomes digitados: sem vazios nem repetidos, com tamanho limitado. */
+function limparNomes(lista: unknown): string[] {
+  if (!Array.isArray(lista)) return [];
+  return [...new Set(lista.map((x) => (typeof x === "string" ? x.trim().slice(0, 60) : "")).filter(Boolean))].slice(0, 30);
+}
+
+/** Campos que mudam juntos quando o cargo muda (perfil operacional e praça). */
 function camposDoCargo(cargo: string, praca: string | null | undefined): Record<string, unknown> | string {
   if (!ehCargo(cargo)) return "Cargo inválido.";
   const role = roleDoCargo(cargo);
   if (role !== "assistente") return { cargo, role, praca: null };
-  if (!PRACAS.includes(praca as Assistente)) return "Escolha a praça (quadro de tarefas) deste assistente.";
+  if (!PRACAS.includes(praca as Assistente)) return "Escolha a praça deste assistente.";
   return { cargo, role, praca };
 }
 
@@ -213,6 +222,8 @@ export function planejarAcao(
       if (nome !== undefined) perfil.nome = nome;
       if (imobiliaria !== undefined) perfil.imobiliaria = imobiliaria;
       if (Object.keys(sensiveis).length > 0) privado = sensiveis;
+      if (acao.pracasAtuacao !== undefined) perfil.pracasAtuacao = limparNomes(acao.pracasAtuacao);
+      if (acao.produtosAtuacao !== undefined) perfil.produtosAtuacao = limparNomes(acao.produtosAtuacao);
 
       const cargoNovo = acao.cargo || null;
       const mudaCargo = !!cargoNovo && cargoNovo !== alvo.cargo;

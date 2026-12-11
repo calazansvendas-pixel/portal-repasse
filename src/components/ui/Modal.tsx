@@ -24,7 +24,7 @@ export function Modal({
   children: ReactNode;
   // Para ReactNode no titulo, fornecer a versão em texto para aria-label.
   tituloAriaLabel?: string;
-  // Formulários extensos (editor do Organograma).
+  // Formulários extensos.
   largo?: boolean;
 }) {
   const id = useRef(Symbol("modal"));
@@ -77,11 +77,11 @@ export function Modal({
           role="dialog"
           aria-modal="true"
           aria-label={tituloAriaLabel ?? (typeof titulo === "string" ? titulo : "")}
-          className={`surface-card w-full ${largo ? "max-w-3xl" : "max-w-lg"} overflow-y-auto overflow-x-hidden overscroll-contain p-4 sm:p-6 ${alturaMaxima}`}
+          className={`surface-card flex w-full flex-col overflow-hidden ${largo ? "max-w-3xl" : "max-w-lg"} ${alturaMaxima}`}
           onClick={(e) => e.stopPropagation()}
         >
-          <h2 className="mb-4 break-words text-base font-bold text-ink-primary dark:text-white">{titulo}</h2>
-          {children}
+          <h2 className="card-header break-words text-base font-bold text-ink-primary dark:text-white">{titulo}</h2>
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-4 sm:p-5">{children}</div>
         </div>
       )}
     </div>,
