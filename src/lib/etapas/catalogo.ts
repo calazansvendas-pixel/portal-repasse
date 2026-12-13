@@ -1,4 +1,4 @@
-// As 26 etapas oficiais com a sugestão padrão de cada uma: cargo, prazo, destino e passo a passo.
+// Política oficial das 26 etapas: cargo, prazo, destino, ação e checklist de cada uma.
 // O que o gestor edita no Painel de Controle é gravado por cima disto. Módulo puro.
 
 export type CargoRegra = "assistente" | "analista" | "coordenador" | "gerencia";
@@ -12,73 +12,111 @@ export const CARGOS_REGRA: { id: CargoRegra; nome: string }[] = [
 
 export const nomeDoCargoRegra = (id: CargoRegra) => CARGOS_REGRA.find((c) => c.id === id)!.nome;
 
+/** Destinos que não são uma das 26 etapas. */
+export const DESTINOS_ESPECIAIS = ["Reavaliação", "Reanálise"];
+
 export interface Etapa {
   codigo: string;
   nome: string;
   cargo: CargoRegra;
-  /** Próximos destinos possíveis; o primeiro é o sugerido. */
+  /** Próximos destinos possíveis (código ou destino especial); o primeiro é o sugerido. */
   destinos: string[];
+  /** Para onde vai se o cliente não continuar; "" = não se aplica. */
+  seNaoContinuar: string;
   /** Prazo em dias corridos; null = sem prazo. */
   slaDias: number | null;
   acao: string;
   passos: string[];
-  /** Já há crédito aprovado: quem desiste é arquivado (0.15) em vez de cancelado (3.99). */
-  creditoAprovado: boolean;
 }
 
-function e(codigo: string, nome: string, destinos: string[], slaDias: number | null, acao: string, passos: string[], extra: Partial<Pick<Etapa, "cargo" | "creditoAprovado">> = {}): Etapa {
-  return { codigo, nome, destinos, slaDias, acao, passos, cargo: "assistente", creditoAprovado: false, ...extra };
+function e(codigo: string, nome: string, slaDias: number | null, destinos: string[], seNaoContinuar: string, acao: string, passos: string[], cargo: CargoRegra = "assistente"): Etapa {
+  return { codigo, nome, slaDias, destinos, seNaoContinuar, acao, passos, cargo };
 }
 
-const APROVADO = { creditoAprovado: true };
-const COBRAR_DOCUMENTOS = ["Conferir o campo Observações", "Ligar para o corretor e listar o que falta", "Combinar a previsão de envio", "Formalizar por mensagem"];
-const CONFERIR_CREDITO = ["Conferir valores, sistema de amortização e validade da aprovação", "Ligar para o corretor e alinhar a unidade desejada", "Combinar o lançamento do fluxo no VIMOB"];
+const CONFERIR_CAIXA = "Conferir Portal × Simulação Caixa";
+const FAIXA_4 = "Gatilho Faixa 3 → Faixa 4: avaliação abaixo de R$ 400 mil e renda de R$ 5 mil a R$ 9,6 mil — avisar sobre reavaliação se vender na Faixa 4";
+const ALERTA_25 = "Alerta de 25 dias (regra dos 30 dias)";
 
 export const ETAPAS_26: Etapa[] = [
-  e("0.01", "Inclusão da pasta", ["0.99", "3.99"], 5, "Conferir o cadastro e os documentos anexados e ligar para o corretor com o que falta.", [
-    "RG e CPF (ou CNH)",
-    "Comprovante de residência atualizado",
-    "Certidão de estado civil (nascimento, casamento ou averbação)",
-    "Comprovantes de renda",
-    "Recibo de entrega do Imposto de Renda (IRPF)",
-    "Declaração completa do Imposto de Renda (IRPF)",
-    "Extrato atualizado do FGTS",
-    "Carteira de Trabalho completa (CTPS digital ou física)",
-    "Conferir o campo Observações da planilha",
-  ]),
-  e("0.04", "Apontamento / CONRES", ["0.99", "3.99"], 5, "Diagnosticar o apontamento descrito na observação e ligar para o corretor para conduzir a regularização.", [
-    "Identificar o tipo de apontamento (CONRES, SERASA, BACEN, Receita)",
-    "Ligar para o corretor e explicar o que precisa ser regularizado",
-    "Combinar a previsão de regularização",
-  ]),
-  e("0.07", "Documentação pendente", ["0.99", "3.99"], 5, "Cobrar do corretor, por telefone, os documentos pendentes descritos na observação.", COBRAR_DOCUMENTOS),
-  e("0.15", "Pasta arquivada com crédito aprovado", [], null, "Registrar o motivo do arquivamento e avisar o corretor de que a pasta foi arquivada.", ["Registrar o motivo", "Ligar para o corretor"], APROVADO),
-  e("0.80", "Pasta em tratamento Comercial", [], 1, "Transição: descobrir a situação real e mover a pasta para a etapa correta. A meta é esta etapa ficar zerada.", [
-    "Entender o motivo de a pasta estar em tratamento",
-    "Ligar para o corretor / imobiliária",
-    "Mover a pasta para a etapa correta",
-  ]),
-  e("0.99", "Pasta completa", ["2.05", "3.10", "3.11"], 2, "Acompanhar a fila de análise e cobrar o retorno do correspondente.", ["Confirmar que a pasta entrou na fila de análise", "Acompanhar o retorno do correspondente", "Atualizar o corretor sobre o andamento"], { cargo: "analista" }),
-  e("1.17", "Documentação incompleta", ["0.99", "3.99"], 5, "Ligar para o corretor e cobrar o que falta para a documentação ficar em ordem.", COBRAR_DOCUMENTOS),
-  e("2.05", "Crédito Aprovado", ["3.07", "0.15"], 5, "Conferir a aprovação, ligar para o corretor e apoiar o lançamento da proposta.", CONFERIR_CREDITO, APROVADO),
-  e("2.051", "Ajustes Comercial Propostas", ["3.07", "0.15"], 5, "Conduzir os ajustes comerciais da proposta junto ao corretor.", ["Entender o ajuste pedido", "Ligar para o corretor", "Registrar o combinado"], APROVADO),
-  e("2.07", "Cancelamento avaliação válida - SR", [], 3, "Acompanhar na agência o cancelamento da avaliação válida para liberar a reavaliação.", ["Registrar o pedido na agência", "Acompanhar o retorno", "Encaminhar para reavaliação"], { cargo: "analista" }),
-  e("2.08", "Autorização da agência para alteração cadastral", [], 3, "Acompanhar na agência a autorização da alteração cadastral para liberar a reavaliação.", ["Enviar o pedido à agência", "Acompanhar a fila e o retorno", "Encaminhar para reavaliação"], { cargo: "analista" }),
-  e("2.09", "Crédito não aprovado", ["3.99"], 5, "Ligar para o corretor, explicar o retorno e avaliar uma reanálise.", ["Conferir o motivo na observação", "Ligar para o corretor", "Definir: reanálise ou cancelamento"]),
-  e("3.07", "Fluxo ajustado - análise interna", ["3.90", "0.15"], 5, "Verificar o lançamento da proposta e registrar se está identificado ou se precisa de ajuste.", ["Conferir proponentes", "Conferir o fluxo contra a regra comercial", "Ligar para o corretor confirmando as datas"], APROVADO),
-  e("3.10", "MCMV - Crédito aprovado", ["3.07", "0.15"], 5, "Conferir a aprovação MCMV, ligar para o corretor e combinar o fluxo de pagamento.", CONFERIR_CREDITO, APROVADO),
-  e("3.11", "SBPE - Crédito aprovado", ["3.07", "0.15"], 5, "Conferir a aprovação SBPE, ligar para o corretor e combinar o fluxo de pagamento.", CONFERIR_CREDITO, APROVADO),
-  e("3.90", "Fluxo aprovado - documentos e pesquisas", ["5.03"], 2, "Conferir documentos e pesquisas para liberar a emissão do contrato.", ["Conferir documentos", "Conferir pesquisas cadastrais", "Liberar para emissão do contrato"], { cargo: "analista", creditoAprovado: true }),
-  e("3.99", "Venda cancelada", [], null, 'Registrar o cancelamento. Se foi "solicitada por outra equipe", reportar a transferência pela regra dos 30 dias.', ["Registrar o motivo", "Verificar se há transferência pela regra dos 30 dias", "Ligar para o corretor"]),
-  e("4.03", "Crédito aprovado pela Direto", ["3.07", "0.15"], 5, "Conferir a aprovação da financeira Direto, ligar para o corretor e combinar o fluxo.", CONFERIR_CREDITO, APROVADO),
-  e("5.03", "Emissão do contrato", ["5.05", "5.07"], 2, "Acompanhar a emissão e orientar o corretor a conferir tudo antes de assinar.", ["Contrato + Checklist + Aditivo do ITBI", "Ligar para o corretor: conferir antes de assinar", "Ordem: Corretor, Fiador, 1º Proponente, 2º Proponente", "Informar as taxas de assinatura Caixa"], APROVADO),
-  e("5.04", "Emissão de contratos - documentos pendentes", ["5.03"], 5, "Cobrar do corretor os documentos que travam a emissão do contrato.", COBRAR_DOCUMENTOS, APROVADO),
-  e("5.05", "Emissão boleto sinal", ["5.06"], 2, "Enviar o boleto por e-mail ao corretor, com a carta de boas-vindas, e ligar para confirmar.", ["Enviar o boleto por e-mail ao corretor (nunca WhatsApp)", "Pedir que encaminhe o e-mail completo ao cliente, com a carta de boas-vindas", "Ordem de assinatura: Corretor, Fiador, 1º Proponente, 2º Proponente", "Ligar para confirmar o recebimento"], APROVADO),
-  e("5.06", "Aguardando pagamento de sinal", ["5.07", "5.17"], 3, "Confirmar com o corretor o pagamento do sinal; reenviar o boleto por e-mail se preciso.", ["Verificar se o pagamento consta", "Ligar para o corretor", "Se preciso, reenviar o e-mail completo com o boleto"], APROVADO),
-  e("5.07", "Contrato emitido SEM SINAL", ["5.17"], 3, "Acompanhar as assinaturas na ordem correta.", ["Contrato + Checklist + Aditivo do ITBI", "1º Corretor, 2º Fiador (se houver), 3º 1º Proponente, 4º 2º Proponente", "Ligar para o corretor: conferir antes de assinar"], APROVADO),
-  e("5.17", "Conferência geral pós-sinal e assinaturas", ["9.01"], 2, "Fazer a conferência geral pós-sinal e das assinaturas.", ["Sinal confirmado", "Todas as assinaturas, na ordem", "Contrato, Checklist e Aditivo do ITBI arquivados"], { cargo: "analista", creditoAprovado: true }),
-  e("9.01", "Venda confirmada / Pendências finais", ["9.09"], 5, "Resolver as pendências finais com o corretor para concluir a pasta.", ["Listar as pendências da observação", "Ligar para o corretor", "Confirmar a solução de cada pendência"], APROVADO),
-  e("9.09", "Pasta concluída / Finalizada", [], null, "Pasta finalizada, sem pendências.", [], APROVADO),
+  e("0.01", "Inclusão da pasta", 5, ["0.99"], "3.99",
+    "Conferir cadastro e documentos no Portal. Se já inseriu tudo, virar para 0.99; se faltar, ligar cobrando os itens literais e a virada para 0.99.",
+    ["Conferir cadastro no Portal", "Conferir os documentos anexados", "Virar a pasta para 0.99 / cobrar virada"]),
+  e("0.04", "Apontamento / CONRES", 5, ["0.99"], "3.99",
+    "Ler o apontamento/CONRES literal e ligar alinhando regularização, comprovante de baixa e virada para reanálise.",
+    ["Ler o apontamento / CONRES", "Alinhar a regularização", "Receber o comprovante de baixa", "Virar a pasta para reanálise"]),
+  e("0.07", "Documentação pendente", 5, ["0.99"], "3.99",
+    "Conferir as pendências literais. Se já subiu, virar para 0.99; senão, ligar cobrando os itens e a virada.",
+    ["Conferir as pendências no Portal", "Virar a pasta para 0.99 / cobrar virada"]),
+  e("0.15", "Pasta arquivada com crédito aprovado", null, [], "",
+    "Conferir o arquivamento (crédito aprovado sem continuidade) e encerrar sem cobrança ativa.",
+    ["Conferir o arquivamento", "Encerrar a pasta"]),
+  e("0.80", "Pasta em tratamento Comercial", 1, ["0.99", "0.07", "3.07", "3.99"], "3.99",
+    "META: ZERAR 0.80. Etapa de transição: finalizar a tratativa comercial, ligar se depender do corretor e virar imediatamente para a etapa correta (0.99, 0.07, 3.07 ou 3.99).",
+    ["Finalizar a tratativa comercial", "Virar a pasta para a etapa correta"]),
+  e("0.99", "Pasta completa", 2, ["2.05", "3.10", "3.11"], "3.99",
+    "Monitorar a análise inicial. Zero Comprometimento: nunca afirmar que a pasta está 100% completa ou aprovada.",
+    ["Confirmar a entrada em análise", "Acompanhar o retorno da análise inicial"],
+    "analista"),
+  e("1.17", "Documentação incompleta", 5, ["0.99"], "3.99",
+    "Ligar cobrando os itens literais da Observação e a virada para 0.99.",
+    ["Conferir os itens pendentes", "Virar a pasta para 0.99 / cobrar virada"]),
+  e("2.05", "Crédito Aprovado", 5, ["3.07"], "0.15",
+    "Conferir Portal × Simulação Caixa e ligar acompanhando o fluxo e a virada para 3.07.\n\n" + `${FAIXA_4}. ${ALERTA_25}.`,
+    [CONFERIR_CAIXA, "Alinhar o fluxo", "Virar a pasta para 3.07 / cobrar virada"]),
+  e("2.051", "Ajustes Comercial Propostas", 5, ["3.07"], "0.15",
+    "Conferir a sugestão de fluxo/ajuste enviada e ligar cobrando o retorno e a virada para 3.07.",
+    ["Conferir a sugestão de fluxo / ajuste", "Virar a pasta para 3.07 / cobrar virada"]),
+  e("2.07", "Cancelamento avaliação válida - SR", 3, ["Reavaliação"], "3.99",
+    "Acompanhar a agência Caixa e posicionar o corretor.",
+    ["Acompanhar o pedido na agência Caixa", "Posicionar o corretor"], "analista"),
+  e("2.08", "Autorização agência alteração cadastral", 3, ["Reavaliação"], "3.99",
+    "Monitorar o processamento na agência Caixa e posicionar o corretor.",
+    ["Acompanhar o processamento na agência Caixa", "Posicionar o corretor"], "analista"),
+  e("2.09", "Crédito não aprovado", 5, ["Reanálise"], "3.99",
+    "Ligar informando o motivo literal da não aprovação e avaliar composição de renda ou alternativa de fluxo.",
+    ["Conferir o motivo da não aprovação", "Informar o corretor", "Avaliar composição de renda ou outro fluxo"]),
+  e("3.07", "Fluxo ajustado - análise interna", 5, ["3.90"], "0.15",
+    "Conferir a proposta no Vimob × simulador. Lançamento identificado: Zero Comprometimento (nunca dizer \"correto\"). Ajuste necessário: descrever o ajuste e pedir a virada para 3.07.",
+    ["Conferir a proposta no Vimob × simulador", "Definir o resultado do lançamento", "Posicionar o corretor"]),
+  e("3.10", "MCMV - Crédito aprovado", 5, ["3.07"], "0.15",
+    "Conferir Portal × Simulação Caixa e ligar alinhando fluxo, fiador, pendências literais e a virada para 3.07.\n\n" + `${FAIXA_4}. ${ALERTA_25}.`,
+    [CONFERIR_CAIXA, "Alinhar fluxo e fiador", "Virar a pasta para 3.07 / cobrar virada"]),
+  e("3.11", "SBPE - Crédito aprovado", 5, ["3.07"], "0.15",
+    "Conferir Portal × Simulação Caixa e ligar alinhando o fluxo e as pendências literais para virar para 3.07.\n\n" + `${ALERTA_25}.`,
+    [CONFERIR_CAIXA, "Alinhar o fluxo", "Virar a pasta para 3.07 / cobrar virada"]),
+  e("3.90", "Fluxo aprovado - docs e pesquisas", 2, ["5.03"], "0.15",
+    "Conduzir a análise interna de documentos e pesquisas e posicionar o corretor reproduzindo o sistema/observação.",
+    ["Analisar os documentos", "Conferir as pesquisas", "Posicionar o corretor"], "analista"),
+  e("3.99", "Venda cancelada", null, [], "",
+    "Encerramento. Se a observação citar \"solicitada por outra equipe\", explicar a transferência pela regra de 30 dias.",
+    ["Conferir o motivo do cancelamento", "Encerrar a pasta"]),
+  e("4.03", "Crédito aprovado pela Direto", 5, ["3.07"], "0.15",
+    "Conferir Portal × Aprovação/Simulação da financeira Direto (não é Caixa), montar a simulação de fluxo, ligar e cobrar a virada para 3.07.",
+    ["Conferir Portal × Aprovação / Simulação da Direto", "Montar a simulação de fluxo", "Virar a pasta para 3.07 / cobrar virada"]),
+  e("5.03", "Emissão do contrato", 2, ["5.05", "5.07"], "0.15",
+    "Ligar reforçando a conferência obrigatória e a ordem de assinatura (1º Corretor → 2º Fiador → 3º 1º Proponente → 4º 2º Proponente), avisar as taxas Caixa (MCMV: R$ 650,00 | SBPE: R$ 2.000,00) e repassar os alertas literais.",
+    ["Conferir contrato, checklist e aditivo do ITBI", "Colher as assinaturas na ordem", "Informar as taxas Caixa"]),
+  e("5.04", "Emissão contratos - docs pendentes", 5, ["5.03"], "0.15",
+    "Ligar cobrando as pendências literais e a virada para 5.03.",
+    ["Receber os documentos pendentes", "Virar a pasta para 5.03 / cobrar virada"]),
+  e("5.05", "Emissão boleto sinal", 2, ["5.06"], "0.15",
+    "Avisar que o boleto vai por e-mail junto com a carta de boas-vindas e reforçar que o corretor encaminhe o e-mail completo (nunca o boleto solto).",
+    ["Enviar o boleto por e-mail com a carta de boas-vindas", "E-mail completo encaminhado ao cliente"]),
+  e("5.06", "Aguardando pagamento de sinal", 3, ["5.07", "5.17"], "0.15",
+    "Ligar confirmando o envio do e-mail completo (boleto + carta), acompanhar o pagamento antes do vencimento e cobrar o comprovante no portal.",
+    ["Confirmar o envio do e-mail completo", "Comprovante de pagamento no Portal"]),
+  e("5.07", "Contrato emitido SEM SINAL", 3, ["5.17"], "0.15",
+    "Ligar acompanhando a conferência e a ordem de assinatura (Corretor → Fiador → 1º Prop. → 2º Prop.) do contrato, checklist e aditivo do ITBI.",
+    ["Conferir contrato, checklist e aditivo do ITBI", "Colher as assinaturas na ordem"]),
+  e("5.17", "Conferência geral pós-sinal e assinaturas", 2, ["9.01"], "0.15",
+    "Com sinal pago e assinaturas conferidas, conduzir a conferência geral completa pela Morar e liberar a imputação na 9.01.",
+    ["Confirmar o sinal pago", "Conferir todas as assinaturas", "Conferência geral pela Morar", "Liberar a imputação na 9.01"], "analista"),
+  e("9.01", "Venda confirmada / pendências finais", 5, ["9.09"], "0.15",
+    "Venda imputada (indicador de exceções da Diretoria de Crédito). Ligar parabenizando e cobrando averbações e pendências literais para zerar na 9.09.",
+    ["Cobrar averbações e pendências", "Zerar as pendências para virar 9.09"]),
+  e("9.09", "Pasta concluída / Finalizada", null, [], "",
+    "Confirmar zero pendências e concluir o card.",
+    ["Confirmar zero pendências", "Concluir a pasta"]),
 ];
 
 const POR_CODIGO = new Map(ETAPAS_26.map((x) => [x.codigo, x]));

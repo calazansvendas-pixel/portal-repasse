@@ -1,0 +1,137 @@
+// Checklist de documentos do card: a lista básica da equipe e o que a observação da pasta pede a mais.
+// Módulo puro: usado pela tela, pelo servidor e pelos testes.
+import { normalize } from "@/lib/utils/texto";
+
+export interface Documento {
+  id: string;
+  texto: string;
+  /** Pedido só desta pasta, lido da observação (ou apontado pela IA). */
+  daObservacao?: boolean;
+}
+
+/** A "Documentação Básica" que a equipe já usava no sistema anterior. */
+export const DOCUMENTOS_BASICOS: Documento[] = [
+  { id: "ficha_morar", texto: "Ficha da Morar (não precisa de assinatura)" },
+  { id: "autorizacao_pesquisa", texto: "Ficha de Autorização para Pesquisa Cadastral (assinada)" },
+  { id: "identificacao", texto: "Documento de Identificação (RG/CNH)" },
+  { id: "estado_civil", texto: "Certidão de Estado Civil" },
+  { id: "residencia", texto: "Comprovante de Residência" },
+  { id: "renda", texto: "Comprovante de Renda" },
+  { id: "carteira", texto: "Carteira de Trabalho" },
+  { id: "fgts", texto: "Extrato de FGTS" },
+];
+
+/** Etapas de análise e conferência documental, onde a lista básica aparece. */
+export const ETAPAS_COM_DOCUMENTOS = ["0.01", "0.04", "0.07", "0.80", "1.17", "3.10", "3.11", "5.04"];
+
+// Onde começa o nome de um documento.
+const CABECAS = /^(comprovantes?|certidao|certidoes|declaracao|declaracoes|extratos?|averbacao|termo|recibo|guia|procuracao|darf|holerites?|contracheques?|decore|laudo|irpf)$/;
+// Cabeças que sozinhas não dizem qual é o documento.
+const PEDEM_COMPLEMENTO = /^(comprovantes?|certidao|certidoes|declaracao|declaracoes|extratos?|averbacao|termo|recibo|guia)$/;
+// Onde o nome do documento termina.
+const FIM = new Set(
+  "fazendo constando constar informando caso para pra pro que foi esta estao pois porque porem mas no na nos nas ao aos pelo pela aguardando pendente pendentes ainda anexar anexado anexada enviar enviado enviada envio falta faltam faltando favor ate apos antes se ja nao ser sera sendo consta constam solicitar solicitado precisa precisamos cobrar apresentar regularizar conforme via sem".split(" ")
+);
+const LIGACOES = new Set("de do da dos das o a os as um uma com em".split(" "));
+// Citando outra pessoa, o documento é outro, mesmo com o mesmo nome do básico.
+const DE_TERCEIRO = /fiador|conjuge|segundo|2o|2 proponente|dependente|companheir|filh|esposa|marido|\bpai\b|\bmae\b|vendedor/;
+// O que já está na lista básica (quando é do próprio cliente).
+const NO_BASICO = [
+  /^comprovantes? (de )?(residencia|endereco)/,
+  /^comprovantes? (de )?renda/,
+  /^(holerites?|contracheques?)/,
+  /^extratos? (de |do )?fgts/,
+  /^certid(ao|oes) (de )?(estado civil|casamento|nascimento)(?!.*(averba|obito|negativa))/,
+];
+
+/** Comparação sem acento, plural das cabeças nem palavras de ligação. */
+const chave = (texto: string) =>
+  normalize(texto.normalize("NFKD"))
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .split(" ")
+    .filter((p) => p && !LIGACOES.has(p))
+    .join(" ");
+
+const emMaiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** O portal de origem exporta o texto com resíduo de HTML, frases coladas e abreviações. */
+const arrumar = (texto: string) =>
+  texto
+    .replace(/&#?\w*;/g, " ")
+    .replace(/(\p{Ll})(\p{Lu}\p{Ll})/gu, "$1. $2")
+    .replace(/(\p{Lu}{4,})(\p{Lu}\p{Ll})/gu, "$1. $2")
+    // Marcador de lista grudado no que veio antes: "dívida3- Quitação", "20253- Extrato".
+    .replace(/(\p{L}|\d{4})\d{1,2}\s?-\s(?=\p{Lu})/gu, "$1. ")
+    .replace(/\bref\.?\s+(?:ao|a|à)(?=\s)/gi, "referente")
+    .replace(/\bcomp\.?(?=\s+de\s)/gi, "comprovante");
+
+// "Apresentar o IR": sem pedido por perto, "IR" costuma ser só informação ("DECLARA IR: SIM").
+const PEDIDO_DE_IR = /(?:apresentar|anexar|enviar|falta|pendente)\s+(?:o\s+|a\s+)?(?:(?:declaracao|copia)\s+(?:completa\s+)?(?:do\s+)?)?ir(?:pf)?\b/;
+
+/** Sem o nome do cliente no fim ("Extratos bancários de FULANO DE TAL") e sem gritar. */
+function limparNome(nome: string): string {
+  const gritado = !/\p{Ll}/u.test(nome);
+  const semPessoa = gritado ? nome : nome.replace(/\s+(?:de|do|da)\s+\p{Lu}{3,}(?:\s+\p{Lu}{2,})+.*$/u, "");
+  const limpo = semPessoa.replace(/[\s\-–/\\]+$/, "");
+  return gritado ? limpo.toLowerCase().replace(/\b(ir|irpf|fgts|ctps|darf|conres|serasa|scr|rg|cnh|cpf|decore)\b/g, (s) => s.toUpperCase()) : limpo;
+}
+
+/** Nomes de documentos citados nos textos (observações e motivos), sem repetir e sem os básicos. */
+export function documentosDaObservacao(textos: string[]): string[] {
+  const achados: { chave: string; texto: string }[] = [];
+  for (const texto of textos) {
+    // "e", "ou" e a pontuação separam um documento do outro.
+    for (const trecho of arrumar(texto).split(/[,.;:()[\]\n\r·|!?•*]+|\s[-–—+]\s|\s(?:e|E|ou|OU)\s|\s?\+\s?/)) {
+      const palavras = trecho.split(/\s+/).filter(Boolean);
+      const limpas = palavras.map((p) => normalize(p).replace(/[^a-z0-9]+/g, ""));
+      const inicio = limpas.findIndex((p) => CABECAS.test(p));
+      if (inicio < 0) {
+        if (PEDIDO_DE_IR.test(normalize(trecho)) && !achados.some((a) => /\bir(pf)?\b|imposto renda/.test(a.chave))) {
+          achados.push({ chave: chave("Declaração de IR"), texto: "Declaração de IR" });
+        }
+        continue;
+      }
+      let fim = inicio + 1;
+      while (fim < palavras.length && fim - inicio < 7 && !FIM.has(limpas[fim])) fim++;
+      while (fim > inicio + 1 && LIGACOES.has(limpas[fim - 1])) fim--;
+      if (fim - inicio === 1 && PEDEM_COMPLEMENTO.test(limpas[inicio])) continue;
+
+      const nome = limparNome(palavras.slice(inicio, fim).join(" ").replace(/["'“”*]+/g, ""));
+      if (/^certid(ao|oes) (do|da) client/.test(normalize(nome))) continue;
+      const comparar = chave(nome);
+      const simples = normalize(nome);
+      if (!DE_TERCEIRO.test(simples) && NO_BASICO.some((r) => r.test(simples))) continue;
+      // Se um nome está contido no outro, fica o mais completo.
+      const igual = achados.findIndex((a) => ` ${a.chave} `.includes(` ${comparar} `) || ` ${comparar} `.includes(` ${a.chave} `));
+      if (igual < 0) achados.push({ chave: comparar, texto: emMaiuscula(nome) });
+      else if (comparar.length > achados[igual].chave.length) achados[igual] = { chave: comparar, texto: emMaiuscula(nome) };
+    }
+  }
+  return achados.map((a) => a.texto);
+}
+
+export const idDoExtra = (texto: string) => `obs:${chave(texto)}`;
+
+interface PastaComTextos {
+  etapa: string;
+  observacao: string;
+  motivo?: string;
+  historicoImportacoes: { observacao: string }[];
+  /** Apontados pela IA. */
+  documentosExtras?: string[];
+}
+
+/**
+ * O checklist de documentos da pasta. Os itens da observação saem de todo o histórico: não somem
+ * quando a planilha seguinte traz outro texto.
+ */
+export function documentosDaPasta(p: PastaComTextos): Documento[] {
+  const basicos = ETAPAS_COM_DOCUMENTOS.includes(p.etapa) ? DOCUMENTOS_BASICOS : [];
+  const textos = [...p.historicoImportacoes.map((h) => h.observacao), p.motivo ?? "", p.observacao];
+  const extras = new Map<string, Documento>();
+  for (const texto of [...documentosDaObservacao(textos), ...(p.documentosExtras ?? [])]) {
+    const id = idDoExtra(texto);
+    if (!extras.has(id)) extras.set(id, { id, texto, daObservacao: true });
+  }
+  return [...basicos, ...extras.values()];
+}

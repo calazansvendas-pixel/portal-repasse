@@ -96,6 +96,7 @@ export function PainelControle26Etapas() {
         </label>
         </div>
         <p className="card-footer">
+          Sem pessoa fixa no card, vale a distribuição oficial: Serra → Eliane; Vila Velha → Andressa; Vitória e Jardim Camburi → Catharina; etapas de Analista → Paulo.{" "}
           {visiveis.size} de {cards.length} regras. Nas mensagens use {"{cliente}"}, {"{empreendimento}"}, {"{unidade}"}, {"{observacao}"} e {"{financiamento}"}.
         </p>
       </div>

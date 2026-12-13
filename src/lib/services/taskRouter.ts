@@ -1,7 +1,8 @@
 // Quem recebe uma pasta e o que falar, a partir das regras do Painel de Controle das 26 Etapas.
-// Módulo puro: ainda não há importação nem fila de cards no app; quando houver, entram por aqui.
+// Módulo puro: usado pelo Kanban, pelo servidor e pelos testes.
 import { chaveNome, ehGeral, regraPadrao, type Regra } from "@/lib/etapas/regras";
-import { etapaDoCatalogo } from "@/lib/etapas/catalogo";
+import { etapaDoCatalogo, type CargoRegra } from "@/lib/etapas/catalogo";
+import { PRACAS_OFICIAIS } from "@/lib/pracas";
 import { PARAMETROS_PADRAO, reais, type Parametros } from "@/lib/parametros";
 
 export interface Pasta {
@@ -22,6 +23,45 @@ export interface Roteamento {
 }
 
 export const codigoDaEtapa = (etapa: string) => etapa.trim().match(/^\d+\.\d+/)?.[0] ?? "";
+
+/** Distribuição oficial: empreendimentos de cada praça (nomes como `chaveNome` os deixa). */
+const PRACA_DO_PRODUTO: [string, string][] = [
+  ["morada vitoria", "Vitória"],
+  ["vista arvoredo", "Vila Velha"],
+  ["vista aracas", "Vila Velha"],
+  ["passeio aguas", "Vila Velha"],
+  ["vista colibris", "Serra"],
+  ["vista tropical", "Serra"],
+  ["colina amoras", "Serra"],
+];
+
+export const ASSISTENTE_DA_PRACA: Record<string, string> = {
+  Serra: "Eliane",
+  "Vila Velha": "Andressa",
+  Vitória: "Catharina",
+  "Jardim Camburi": "Catharina",
+};
+export const ANALISTA_PADRAO = "Paulo";
+
+/**
+ * A praça de uma pasta: o empreendimento manda; depois o catálogo; por último o que veio na planilha
+ * (reconhecendo uma praça oficial dentro do texto, como "Loja Serra").
+ */
+export function pracaDaPasta(produto: string, naPlanilha: string, empreendimentos: { nome: string; praca: string }[] = []): string {
+  const chave = chaveNome(produto);
+  const doProduto = PRACA_DO_PRODUTO.find(([nome]) => chave.includes(nome))?.[1];
+  if (doProduto) return doProduto;
+  const texto = empreendimentos.find((e) => chaveNome(e.nome) === chave)?.praca || naPlanilha;
+  // "Jardim Camburi" fica em Vitória: o nome mais específico é testado primeiro.
+  const oficial = [...PRACAS_OFICIAIS].sort((a, b) => b.length - a.length).find((p) => chaveNome(texto).includes(chaveNome(p)));
+  return oficial ?? texto.trim();
+}
+
+/** Quem cuida quando a regra não fixa uma pessoa. "" = fila do cargo. */
+export function responsavelPadrao(cargo: CargoRegra, praca: string): string {
+  if (cargo === "analista") return ANALISTA_PADRAO;
+  return cargo === "assistente" ? ASSISTENTE_DA_PRACA[praca] ?? "" : "";
+}
 
 /**
  * Prioridade: 1) etapa + produto exato; 2) etapa + praça do empreendimento; 3) regra geral da etapa

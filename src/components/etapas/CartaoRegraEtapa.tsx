@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { Copy, RefreshCw, RotateCcw, Save, Trash2 } from "lucide-react";
 import { Botao, Rotulo } from "@/components/admin/ui";
 import { ModalCopiarMensagem } from "@/components/etapas/ModalCopiarMensagem";
-import { CARGOS_REGRA, ETAPAS_26, etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa, type CargoRegra } from "@/lib/etapas/catalogo";
+import { CARGOS_REGRA, DESTINOS_ESPECIAIS, ETAPAS_26, etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa, type CargoRegra } from "@/lib/etapas/catalogo";
 import { modosDaEtapa } from "@/lib/etapas/mensagens";
-import { MENSAGEM_CONFLITO, chaveNome, ehGeral, idDaRegra, montarPainel, regraPadrao, type DadosRegra, type Regra } from "@/lib/etapas/regras";
+import { MENSAGEM_CONFLITO, ORIGEM_SUGERIDA, chaveNome, ehGeral, idDaRegra, montarPainel, regraPadrao, type DadosRegra, type Regra } from "@/lib/etapas/regras";
 import type { Colaborador, ResultadoSalvar } from "@/lib/hooks/useRegrasEtapas";
 import { avisar } from "@/lib/store/avisos";
 import { formatDateTimeBR } from "@/lib/utils/dates";
@@ -122,6 +122,11 @@ export function CartaoRegraEtapa({ regra, colaboradores, pracas, produtos, onSal
             {rotuloDaEtapa(x.codigo)}
           </option>
         ))}
+        {DESTINOS_ESPECIAIS.map((d) => (
+          <option key={d} value={d}>
+            {d}
+          </option>
+        ))}
       </select>
     </label>
   );
@@ -142,7 +147,9 @@ export function CartaoRegraEtapa({ regra, colaboradores, pracas, produtos, onSal
               Exceção: {[regra.produto, regra.praca].filter(Boolean).join(" · ")}
             </span>
           )}
-          {log ? (
+          {base.origem === ORIGEM_SUGERIDA ? (
+            <span className="rounded-full bg-status-info/10 px-2 py-1 text-[11px] font-bold text-status-info">Sugerida pela IA · pode ajustar</span>
+          ) : log ? (
             <span className="rounded-full bg-status-success/10 px-2 py-1 text-[11px] font-bold text-status-success">
               Salvo {formatDateTimeBR(log.em)} · {log.porNome}
             </span>

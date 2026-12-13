@@ -20,6 +20,8 @@ import type { Role, UserProfile } from "@/lib/types";
 
 /** Na ordem em que aparecem na barra lateral. */
 export const MENUS = [
+  { id: "fila_kanban", nome: "Fila Kanban", curto: "Ver Kanban", rota: "/fila-kanban" },
+  { id: "importar_planilha", nome: "Importar Planilha", curto: "Importar Planilha", rota: "/importar-planilha" },
   { id: "painel_admin", nome: "Painel do Administrador", curto: "Ver Painel Admin", rota: "/painel-administrador" },
   { id: "painel_etapas", nome: "Painel das 26 Etapas", curto: "Ver 26 Etapas", rota: "/painel-administrador/26-etapas" },
 ] as const;
@@ -39,14 +41,27 @@ export interface BaseMenus {
   menusPermitidos?: MenusParciais | null;
 }
 
+/** Equipe interna: todos, menos corretor. */
+const ehDaOperacao = (role: Role | null | undefined) => !!role && role !== "corretor";
+
+/** Importar muda o quadro de todo mundo: fica com quem acompanha a operação. */
+const podeImportar = (role: Role | null | undefined) => role === "gerencia" || role === "coordenador" || role === "analista";
+
 /** Requisito da própria tela. Sem ele o menu abriria uma página vazia ou expor dados indevidos. */
 export function motivoIndisponivel(menu: MenuId, role: Role | null | undefined, permissoes: Permissoes): string | null {
   if (menu === "painel_admin") return permissoes.gerenciarUsuarios ? null : 'Precisa da permissão "Usuários"';
+  if (menu === "fila_kanban") return ehDaOperacao(role) ? null : "Só para a equipe interna";
+  if (menu === "importar_planilha") return podeImportar(role) ? null : "Só para Gerência, Coordenação e Análise";
   return role === "gerencia" || role === "coordenador" ? null : "Só para Administração, Gerência e Coordenação";
 }
 
 function padraoDeFabrica(role: Role | null | undefined, permissoes: Permissoes): MapaMenus {
-  return { painel_admin: permissoes.gerenciarUsuarios, painel_etapas: role === "gerencia" || role === "coordenador" };
+  return {
+    fila_kanban: ehDaOperacao(role),
+    importar_planilha: podeImportar(role),
+    painel_admin: permissoes.gerenciarUsuarios,
+    painel_etapas: role === "gerencia" || role === "coordenador",
+  };
 }
 
 /** Acesso garantido da gestão e requisito da tela, aplicados por último. */

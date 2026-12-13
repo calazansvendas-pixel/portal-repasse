@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronLeft, ChevronRight, ListChecks, ShieldCheck } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileUp, KanbanSquare, ListChecks, ShieldCheck } from "lucide-react";
 import { nomeDoCargo } from "@/lib/auth/cargos";
 import { menuDaRota, menusVisiveis, type MenuId } from "@/lib/auth/menus";
 import type { UserProfile } from "@/lib/types";
@@ -16,6 +16,8 @@ const CHAVE_RECOLHIDA = "sidebar-recolhida";
 const ICONES: Record<MenuId, typeof ShieldCheck> = {
   painel_admin: ShieldCheck,
   painel_etapas: ListChecks,
+  fila_kanban: KanbanSquare,
+  importar_planilha: FileUp,
 };
 
 export function Sidebar({ profile }: { profile: UserProfile }) {

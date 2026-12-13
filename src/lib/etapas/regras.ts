@@ -1,12 +1,14 @@
 // Regra de uma etapa: quem faz, o que faz e o que falar. Cada etapa tem a regra geral (qualquer praça
 // e produto) e pode ter exceções por praça e/ou produto. Módulo puro: usado pela tela, pela API e
 // pelo roteador.
-import { CARGOS_REGRA, ETAPAS_26, etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa, type CargoRegra } from "./catalogo";
+import { CARGOS_REGRA, DESTINOS_ESPECIAIS, ETAPAS_26, etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa, type CargoRegra } from "./catalogo";
 import { mensagensSugeridas, modosDaEtapa, type Mensagens } from "./mensagens";
 import { normalize } from "@/lib/utils/texto";
 
 export const COLECAO_REGRAS = "configuracoes_etapas";
 export const LIMITE_TEXTO = 4000;
+/** Marca de regra gravada automaticamente na importação; some quando o gestor salva o card. */
+export const ORIGEM_SUGERIDA = "sugerida_ia";
 export const MENSAGEM_CONFLITO =
   "Esta etapa foi alterada por outro gestor enquanto você editava. Atualize a página para ver a versão mais recente antes de salvar.";
 
@@ -37,6 +39,7 @@ export interface Regra extends DadosRegra {
   id: string;
   /** null = sugestão padrão, ainda não salva. */
   ultimaAlteracao: Alteracao | null;
+  origem?: typeof ORIGEM_SUGERIDA;
 }
 
 /** "Morada de Vitória" e "MORADA  VITÓRIA" são o mesmo nome. */
@@ -57,7 +60,6 @@ export const ehGeral = (r: Pick<DadosRegra, "praca" | "produto">) => !chaveNome(
 
 export function regraPadrao(codigo: string): Regra {
   const etapa = etapaDoCatalogo(codigo)!;
-  const semFluxo = ["0.15", "3.99", "9.09"].includes(codigo);
   return {
     id: codigo,
     codigo,
@@ -67,7 +69,7 @@ export function regraPadrao(codigo: string): Regra {
     colaboradorId: "",
     colaboradorNome: "",
     proximaEtapa: etapa.destinos[0] ?? "",
-    seNaoContinuar: semFluxo ? "" : etapa.creditoAprovado ? "0.15" : "3.99",
+    seNaoContinuar: etapa.seNaoContinuar,
     acao: [etapa.acao, etapa.passos.map((p, i) => `${i + 1}. ${p}`).join("\n")].filter(Boolean).join("\n\n"),
     mensagens: mensagensSugeridas(codigo),
     ultimaAlteracao: null,
@@ -83,6 +85,8 @@ export function montarPainel(salvas: Regra[]): Regra[] {
   });
 }
 
+const destinoValido = (x: string) => !!etapaDoCatalogo(x) || DESTINOS_ESPECIAIS.includes(x);
+
 /** Valida o que chegou do navegador; devolve os dados limpos ou a mensagem de erro. */
 export function lerDadosRegra(bruto: unknown): DadosRegra | string {
   const d = (bruto && typeof bruto === "object" ? bruto : {}) as Record<string, unknown>;
@@ -91,10 +95,10 @@ export function lerDadosRegra(bruto: unknown): DadosRegra | string {
   if (!etapaDoCatalogo(codigo)) return "Etapa inválida.";
   const cargo = CARGOS_REGRA.find((c) => c.id === d.cargo)?.id;
   if (!cargo) return "Escolha o cargo.";
-  const destino = (v: unknown) => texto(v, 10);
+  const destino = (v: unknown) => texto(v, 20);
   const proximaEtapa = destino(d.proximaEtapa);
   const seNaoContinuar = destino(d.seNaoContinuar);
-  if ([proximaEtapa, seNaoContinuar].some((x) => x && !etapaDoCatalogo(x))) return "Etapa de destino inválida.";
+  if ([proximaEtapa, seNaoContinuar].some((x) => x && !destinoValido(x))) return "Etapa de destino inválida.";
   const recebidas = (d.mensagens && typeof d.mensagens === "object" ? d.mensagens : {}) as Record<string, unknown>;
   const mensagens = Object.fromEntries(modosDaEtapa(codigo).map((m) => [m.id, texto(recebidas[m.id], LIMITE_TEXTO)]));
   return {
@@ -111,7 +115,7 @@ export function lerDadosRegra(bruto: unknown): DadosRegra | string {
   };
 }
 
-const destinoLegivel = (codigo: string) => (codigo ? rotuloDaEtapa(codigo) : "Encerramento");
+const destinoLegivel = (codigo: string) => (!codigo ? "Encerramento" : etapaDoCatalogo(codigo) ? rotuloDaEtapa(codigo) : codigo);
 
 /** "o que mudou", para o log. */
 export function resumirMudancas(antes: DadosRegra, depois: DadosRegra): string {

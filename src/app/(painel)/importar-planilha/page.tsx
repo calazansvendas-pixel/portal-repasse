@@ -1,0 +1,85 @@
+"use client";
+
+import { useState } from "react";
+import { Topbar } from "@/components/layout/Topbar";
+import { HistoricoImportacoes } from "@/components/importacao/HistoricoImportacoes";
+import { Conferencia, type PlanilhaConferida } from "@/components/importacao/Conferencia";
+import { Resultado } from "@/components/importacao/Resultado";
+import { ZonaDeArquivo } from "@/components/importacao/ZonaDeArquivo";
+import { useImportacao } from "@/lib/hooks/useKanban";
+import { lerArquivo } from "@/lib/kanban/lerArquivo";
+import type { ResumoImportacao } from "@/lib/server/pastas";
+
+const mensagemDe = (e: unknown) => (e instanceof Error ? e.message : "Não foi possível ler a planilha.");
+
+export default function ImportarPlanilhaPage() {
+  const { conferir, importar } = useImportacao();
+  const [planilha, setPlanilha] = useState<PlanilhaConferida | null>(null);
+  const [resultado, setResultado] = useState<ResumoImportacao | null>(null);
+  const [ocupado, setOcupado] = useState<"lendo" | "gravando" | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [versaoLotes, setVersaoLotes] = useState(0);
+
+  function recomecar() {
+    setPlanilha(null);
+    setResultado(null);
+    setErro(null);
+  }
+
+  /** Lê o arquivo e compara com o banco. Nada é gravado aqui. */
+  async function escolher(arquivo: File) {
+    recomecar();
+    setOcupado("lendo");
+    try {
+      const leitura = await lerArquivo(arquivo);
+      if (!leitura.linhas.length) {
+        const exemplo = leitura.ignoradas[0];
+        throw new Error(`Nenhuma linha pôde ser importada${exemplo ? ` (ex.: linha ${exemplo.linha}, ${exemplo.motivo})` : ": a planilha está vazia"}.`);
+      }
+      setPlanilha({ nomeArquivo: arquivo.name, leitura, itens: await conferir(arquivo.name, leitura.linhas) });
+    } catch (e) {
+      setErro(mensagemDe(e));
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function confirmar() {
+    if (!planilha) return;
+    setErro(null);
+    setOcupado("gravando");
+    try {
+      setResultado(await importar(planilha.nomeArquivo, planilha.leitura.linhas));
+      setPlanilha(null);
+    } catch (e) {
+      setErro(mensagemDe(e));
+    } finally {
+      setOcupado(null);
+      // Mesmo com erro no meio, o lote pode ter sido registrado.
+      setVersaoLotes((v) => v + 1);
+    }
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <Topbar titulo="Importar Planilha" />
+
+      {erro && (
+        <p role="alert" className="rounded-md border border-status-danger/30 bg-status-danger/10 p-3 text-sm text-status-danger">
+          {erro}
+        </p>
+      )}
+
+      {resultado ? (
+        <Resultado resumo={resultado} onOutra={recomecar} />
+      ) : planilha ? (
+        <Conferencia planilha={planilha} gravando={ocupado === "gravando"} onConfirmar={confirmar} onCancelar={recomecar} />
+      ) : (
+        <ZonaDeArquivo lendo={ocupado === "lendo"} onArquivo={escolher} />
+      )}
+
+      {/* Excluir um lote deixa a conferência ou o resultado abertos desatualizados: volta ao início. */}
+      <HistoricoImportacoes versao={versaoLotes} bloqueado={ocupado !== null} onExcluido={recomecar} />
+    </div>
+  );
+}

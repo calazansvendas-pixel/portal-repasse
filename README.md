@@ -1,12 +1,17 @@
 # Portal de Repasse — Morar
 
-Portal interno da Morar Construtora e Incorporadora. Hoje ele tem três partes:
+Portal interno da Morar Construtora e Incorporadora. Hoje ele tem cinco partes:
 
 - **Login e cadastro** — cada pessoa cria a própria conta, que nasce pendente até ser aprovada.
 - **Painel do Administrador** — aprovação de acessos, cargos, hierarquia, permissões, catálogo de
   empreendimentos e parâmetros comerciais.
 - **Painel das 26 Etapas** — para cada etapa do repasse: quem cuida, o que fazer, próxima etapa e a
   mensagem para o corretor (somente copiar e colar; nada é enviado automaticamente).
+- **Fila Kanban** — cada pasta na coluna da etapa, com responsável, alertas, checklist, histórico
+  das importações e mensagem pronta.
+- **Importar Planilha** — lê o `.xlsx`/`.csv`, mostra a conferência (pastas novas, que mudaram de
+  etapa ou não) e só grava depois da confirmação. Cada importação fica no histórico e pode ser
+  excluída, desfazendo só o que ela fez.
 
 Stack: Next.js 14 (App Router), TypeScript, Tailwind CSS e Firebase (Auth + Firestore), publicado na
 Vercel.
@@ -34,6 +39,8 @@ Abra http://localhost:3000.
 | `/login`, `/cadastro` | Qualquer pessoa |
 | `/painel-administrador` | Quem tem a permissão de gerenciar usuários |
 | `/painel-administrador/26-etapas` | Administração, gerência e coordenação |
+| `/fila-kanban` | Toda a equipe (menos corretor) |
+| `/importar-planilha` | Gerência, coordenação e análise |
 | `/dashboard` | Rota antiga: redireciona para `/painel-administrador` |
 
 ## Acesso
@@ -54,6 +61,8 @@ Abra http://localhost:3000.
 | `configuracoes` | Parâmetros comerciais e padrões por cargo | Navegador (parâmetros) e API |
 | `configuracoes_etapas` | Regras das 26 etapas, com histórico | API |
 | `empreendimentos` | Catálogo de empreendimentos | API |
+| `pastas_operacionais` | Pastas do Kanban, com o histórico de cada importação | API (o navegador não lê) |
+| `lotes_importacao` | Uma entrada por planilha importada | API (o navegador não lê) |
 
 Coleções do sistema antigo ainda existem no banco e nas regras, mas o app não as usa. Não apagar sem
 backup.
@@ -90,6 +99,7 @@ src/
   lib/
     auth/          sessão, cargos, permissões e menus
     etapas/        catálogo das 26 etapas e mensagens sugeridas
+    kanban/        leitura da planilha, alertas, resumo e mensagem de cada pasta
     server/        acesso ao Firestore pelas rotas de API
     hooks/         leitura de dados na tela
     services/      montagem das mensagens e roteamento por etapa

@@ -1,0 +1,42 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getAdminDb } from "@/lib/firebase/admin";
+import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
+import { listarRegras } from "@/lib/server/etapas";
+import { iaConfigurada } from "@/lib/server/ia";
+import { autorizarKanban, lerPlanilhaEnviada } from "@/lib/server/kanban";
+import { importarPastas, listarPastas } from "@/lib/server/pastas";
+import { respostaDeErro } from "@/lib/server/usuarios";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  try {
+    const auth = await autorizarKanban(req);
+    if (auth instanceof NextResponse) return auth;
+    const db = getAdminDb();
+    const [pastas, regras, empreendimentos] = await Promise.all([listarPastas(db), listarRegras(db), listarEmpreendimentos(db)]);
+    return NextResponse.json({
+      pastas,
+      regras,
+      empreendimentos: empreendimentos.map((e) => ({ nome: e.nome, praca: e.praca })),
+      iaDisponivel: iaConfigurada(),
+    });
+  } catch (error) {
+    return respostaDeErro("kanban/GET", error);
+  }
+}
+
+/** Grava uma planilha já conferida (lida no navegador). */
+export async function POST(req: NextRequest) {
+  try {
+    const auth = await autorizarKanban(req, "importar_planilha");
+    if (auth instanceof NextResponse) return auth;
+    const pedido = await lerPlanilhaEnviada(req);
+    if (pedido instanceof NextResponse) return pedido;
+    const resumo = await importarPastas(getAdminDb(), pedido.linhas, pedido.nomeArquivo, auth, new Date().toISOString());
+    return NextResponse.json({ resumo });
+  } catch (error) {
+    return respostaDeErro("kanban/POST", error);
+  }
+}
