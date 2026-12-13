@@ -18,6 +18,29 @@ export interface LoteImportacao {
 export interface ResumoExclusao {
   removidas: number;
   restauradas: number;
+  /** Só existiam pelo lote, mas ficaram porque têm notas. */
+  preservadas: number;
+  /** Estavam aguardando e voltaram para a fila ativa. */
+  retornadas: number;
+  /** Marcadas para excluir, mas mantidas porque ganharam nota depois da conferência. */
+  protegidas: number;
+}
+
+/** Card com nota que a exclusão de um lote alcança: o administrador escolhe o destino. */
+export interface PastaComNotas {
+  id: string;
+  numero: string;
+  cliente: string;
+  etapa: string;
+  notas: number;
+  /** Etapa para a qual volta se for mantida; null = só existe por este lote. */
+  etapaRestaurada: string | null;
+}
+
+/** Card com notas marcado para exclusão definitiva, com quantas notas o administrador viu. */
+export interface Selecionada {
+  id: string;
+  notas: number;
 }
 
 /** O que as planilhas escrevem numa pasta. Checklist e documentos ficam de fora de propósito. */
@@ -54,13 +77,15 @@ export function aplicarLinha(antes: EstadoPasta | null, linha: LinhaImportada, a
 
 export type Reversao =
   | { tipo: "remover" }
+  | { tipo: "preservar" }
   | { tipo: "restaurar"; estado: EstadoPasta; historico: Importacao[]; criadoEm: string; importIdOrigem: string | null };
 
 /** Como a pasta fica sem a planilha `importId`. null = a planilha não mexeu nela. */
 export function reverterPasta(pasta: PastaOperacional, importId: string): Reversao | null {
   const historico = pasta.historicoImportacoes.filter((h) => h.importId !== importId);
   if (historico.length === pasta.historicoImportacoes.length) return null;
-  if (!historico.length) return { tipo: "remover" };
+  // Card com nota de colaboradora só é apagado se o administrador o marcar (ver `excluirLote`).
+  if (!historico.length) return { tipo: pasta.notasOperacionais?.length ? "preservar" : "remover" };
 
   const emOrdem = [...historico].sort((a, b) => a.dataHora.localeCompare(b.dataHora));
   // `estadoBase` é a foto de antes do primeiro lote, das pastas importadas antes de existirem lotes.

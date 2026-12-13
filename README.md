@@ -9,7 +9,10 @@ Portal interno da Morar Construtora e Incorporadora. Hoje ele tem cinco partes:
   mensagem para o corretor (somente copiar e colar; nada é enviado automaticamente).
 - **Fila Kanban** — cada pasta na coluna da etapa, com responsável, alertas, checklist, histórico
   das importações e mensagem pronta.
-- **Importar Planilha** — lê o `.xlsx`/`.csv`, mostra a conferência (pastas novas, que mudaram de
+  A colaboradora anota no card (sem editar nem apagar) e pode colocá-lo em "Aguardando Retorno"; ele
+  volta sozinho quando o prazo vence ou a planilha traz novidade. Os prazos contam só dias úteis (segunda a
+  sexta; feriados ainda não são descontados).
+- **Importar Planilha** — lê o `.xlsx`/`.xls`/`.csv`/`.tsv` (inclusive o `.xls` em texto do CRM), mostra a conferência (pastas novas, que mudaram de
   etapa ou não) e só grava depois da confirmação. Cada importação fica no histórico e pode ser
   excluída, desfazendo só o que ela fez.
 
@@ -63,6 +66,7 @@ Abra http://localhost:3000.
 | `empreendimentos` | Catálogo de empreendimentos | API |
 | `pastas_operacionais` | Pastas do Kanban, com o histórico de cada importação | API (o navegador não lê) |
 | `lotes_importacao` | Uma entrada por planilha importada | API (o navegador não lê) |
+| `eventos_auditoria` | Log das ações no Kanban; o app só acrescenta, nunca altera ou apaga | API (o navegador não lê) |
 
 Coleções do sistema antigo ainda existem no banco e nas regras, mas o app não as usa. Não apagar sem
 backup.

@@ -14,7 +14,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (auth instanceof NextResponse) return auth;
     const corpo = (await req.json().catch(() => null)) as { etapa?: unknown; marcados?: unknown; documento?: unknown; marcado?: unknown } | null;
     if (typeof corpo?.documento === "string" && typeof corpo.marcado === "boolean" && /^[a-f0-9]{40}$/.test(params.id)) {
-      return (await marcarDocumento(getAdminDb(), params.id, corpo.documento, corpo.marcado))
+      return (await marcarDocumento(getAdminDb(), params.id, corpo.documento, corpo.marcado, auth))
         ? NextResponse.json({ ok: true })
         : NextResponse.json({ erro: "Documento não encontrado nesta pasta." }, { status: 404 });
     }
@@ -23,7 +23,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       return NextResponse.json({ erro: "Checklist inválido." }, { status: 400 });
     }
     const marcados = etapa.passos.filter((p) => (corpo.marcados as unknown[]).includes(p));
-    return (await marcarChecklist(getAdminDb(), params.id, etapa.codigo, marcados))
+    return (await marcarChecklist(getAdminDb(), params.id, etapa.codigo, marcados, auth))
       ? NextResponse.json({ ok: true })
       : NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
   } catch (error) {

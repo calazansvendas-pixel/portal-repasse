@@ -23,7 +23,7 @@ export interface Etapa {
   destinos: string[];
   /** Para onde vai se o cliente não continuar; "" = não se aplica. */
   seNaoContinuar: string;
-  /** Prazo em dias corridos; null = sem prazo. */
+  /** Prazo em dias úteis (segunda a sexta); null = sem prazo. */
   slaDias: number | null;
   acao: string;
   passos: string[];

@@ -5,14 +5,19 @@ import { Topbar } from "@/components/layout/Topbar";
 import { useKanban } from "@/lib/hooks/useKanban";
 
 export default function FilaKanbanPage() {
-  const { dados, erro, marcar, baixar, gerarComIA } = useKanban();
+  const { dados, erro, preparando, marcar, baixar, gerarComIA, registrarCopia, adicionarNota, aguardar, retomar, adicionarItem, removerItem } = useKanban();
 
   return (
     <div className="flex min-w-0 flex-col">
       <Topbar titulo="Fila Kanban" />
       {erro && <p className="rounded-md border border-status-danger/30 bg-status-danger/10 p-3 text-sm text-status-danger">{erro}</p>}
       {!dados && !erro && <p className="p-6 text-center text-sm text-ink-muted">Carregando a fila…</p>}
-      {dados && <QuadroKanban dados={dados} onMarcar={marcar} onBaixar={baixar} onGerarIA={gerarComIA} />}
+      {preparando > 0 && (
+        <p role="status" className="surface-card px-4 py-2 text-xs text-ink-secondary dark:text-white/70">
+          A IA está preparando {preparando} {preparando === 1 ? "card" : "cards"}. Enquanto isso, a mensagem é a das regras.
+        </p>
+      )}
+      {dados && <QuadroKanban dados={dados} onMarcar={marcar} onBaixar={baixar} onGerarIA={gerarComIA} onCopiar={registrarCopia} onAdicionarNota={adicionarNota} onAguardar={aguardar} onRetomar={retomar} onAdicionarItem={adicionarItem} onRemoverItem={removerItem} />}
     </div>
   );
 }

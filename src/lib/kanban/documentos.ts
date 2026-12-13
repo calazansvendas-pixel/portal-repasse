@@ -7,6 +7,22 @@ export interface Documento {
   texto: string;
   /** Pedido só desta pasta, lido da observação (ou apontado pela IA). */
   daObservacao?: boolean;
+  /** Adicionado à mão neste card. */
+  manual?: boolean;
+  /** Está em `documentosEspecificos`: pode ser retirado. */
+  removivel?: boolean;
+}
+
+/** Item gravado em `documentosEspecificos`: vale só para o card. */
+export interface ItemEspecifico {
+  id: string;
+  texto: string;
+  criadoEm: string;
+  autorNome: string;
+  /** Ausente = adicionado à mão. */
+  origem?: "manual" | "ia";
+  /** Importação que levou a IA a criar o item. */
+  importId?: string;
 }
 
 /** A "Documentação Básica" que a equipe já usava no sistema anterior. */
@@ -25,9 +41,11 @@ export const DOCUMENTOS_BASICOS: Documento[] = [
 export const ETAPAS_COM_DOCUMENTOS = ["0.01", "0.04", "0.07", "0.80", "1.17", "3.10", "3.11", "5.04"];
 
 // Onde começa o nome de um documento.
-const CABECAS = /^(comprovantes?|certidao|certidoes|declaracao|declaracoes|extratos?|averbacao|termo|recibo|guia|procuracao|darf|holerites?|contracheques?|decore|laudo|irpf)$/;
+const CABECAS = /^(comprovantes?|certidao|certidoes|declaracao|declaracoes|extratos?|averbacao|termo|recibo|guia|procuracao|darf|holerites?|contracheques?|decore|laudo|irpf|cartas?|informe|cnis)$/;
+// "Carta na manga" e "carta de boas-vindas" não são documentos do cliente.
+const CARTA = /^cartas? (de |da |do )?(concessao|anuencia|quitacao|exoneracao|emprego|correcao|beneficio|aposentadoria)/;
 // Cabeças que sozinhas não dizem qual é o documento.
-const PEDEM_COMPLEMENTO = /^(comprovantes?|certidao|certidoes|declaracao|declaracoes|extratos?|averbacao|termo|recibo|guia)$/;
+const PEDEM_COMPLEMENTO = /^(comprovantes?|certidao|certidoes|declaracao|declaracoes|extratos?|averbacao|termo|recibo|guia|cartas?|informe)$/;
 // Onde o nome do documento termina.
 const FIM = new Set(
   "fazendo constando constar informando caso para pra pro que foi esta estao pois porque porem mas no na nos nas ao aos pelo pela aguardando pendente pendentes ainda anexar anexado anexada enviar enviado enviada envio falta faltam faltando favor ate apos antes se ja nao ser sera sendo consta constam solicitar solicitado precisa precisamos cobrar apresentar regularizar conforme via sem".split(" ")
@@ -45,7 +63,7 @@ const NO_BASICO = [
 ];
 
 /** Comparação sem acento, plural das cabeças nem palavras de ligação. */
-const chave = (texto: string) =>
+export const chave = (texto: string) =>
   normalize(texto.normalize("NFKD"))
     .replace(/[^a-z0-9 ]+/g, " ")
     .split(" ")
@@ -55,7 +73,7 @@ const chave = (texto: string) =>
 const emMaiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** O portal de origem exporta o texto com resíduo de HTML, frases coladas e abreviações. */
-const arrumar = (texto: string) =>
+export const arrumar = (texto: string) =>
   texto
     .replace(/&#?\w*;/g, " ")
     .replace(/(\p{Ll})(\p{Lu}\p{Ll})/gu, "$1. $2")
@@ -77,7 +95,7 @@ function limparNome(nome: string): string {
 }
 
 /** Nomes de documentos citados nos textos (observações e motivos), sem repetir e sem os básicos. */
-export function documentosDaObservacao(textos: string[]): string[] {
+export function documentosDaObservacao(textos: string[], semBasicos = true): string[] {
   const achados: { chave: string; texto: string }[] = [];
   for (const texto of textos) {
     // "e", "ou" e a pontuação separam um documento do outro.
@@ -100,7 +118,8 @@ export function documentosDaObservacao(textos: string[]): string[] {
       if (/^certid(ao|oes) (do|da) client/.test(normalize(nome))) continue;
       const comparar = chave(nome);
       const simples = normalize(nome);
-      if (!DE_TERCEIRO.test(simples) && NO_BASICO.some((r) => r.test(simples))) continue;
+      if (/^cartas?\b/.test(simples) && !CARTA.test(simples)) continue;
+      if (semBasicos && !DE_TERCEIRO.test(simples) && NO_BASICO.some((r) => r.test(simples))) continue;
       // Se um nome está contido no outro, fica o mais completo.
       const igual = achados.findIndex((a) => ` ${a.chave} `.includes(` ${comparar} `) || ` ${comparar} `.includes(` ${a.chave} `));
       if (igual < 0) achados.push({ chave: comparar, texto: emMaiuscula(nome) });
@@ -119,6 +138,7 @@ interface PastaComTextos {
   historicoImportacoes: { observacao: string }[];
   /** Apontados pela IA. */
   documentosExtras?: string[];
+  documentosEspecificos?: ItemEspecifico[];
 }
 
 /**
@@ -126,12 +146,22 @@ interface PastaComTextos {
  * quando a planilha seguinte traz outro texto.
  */
 export function documentosDaPasta(p: PastaComTextos): Documento[] {
-  const basicos = ETAPAS_COM_DOCUMENTOS.includes(p.etapa) ? DOCUMENTOS_BASICOS : [];
-  const textos = [...p.historicoImportacoes.map((h) => h.observacao), p.motivo ?? "", p.observacao];
+  const comBasicos = ETAPAS_COM_DOCUMENTOS.includes(p.etapa);
+  const basicos = comBasicos ? DOCUMENTOS_BASICOS : [];
+  const antigos = p.historicoImportacoes.map((h) => h.observacao);
+  const atuais = [p.motivo ?? "", p.observacao];
+  // Sem a lista básica na etapa, um básico pedido agora precisa aparecer; o do histórico, não.
+  const lidos = comBasicos
+    ? documentosDaObservacao([...antigos, ...atuais])
+    : [...documentosDaObservacao(antigos), ...documentosDaObservacao(atuais, false)];
   const extras = new Map<string, Documento>();
-  for (const texto of [...documentosDaObservacao(textos), ...(p.documentosExtras ?? [])]) {
+  for (const texto of [...lidos, ...(p.documentosExtras ?? [])]) {
     const id = idDoExtra(texto);
     if (!extras.has(id)) extras.set(id, { id, texto, daObservacao: true });
+  }
+  for (const { id, texto, origem } of p.documentosEspecificos ?? []) {
+    const daIA = origem === "ia";
+    extras.set(id, { id, texto: extras.get(id)?.texto ?? texto, ...(daIA ? { daObservacao: true } : { manual: true }), removivel: true });
   }
   return [...basicos, ...extras.values()];
 }

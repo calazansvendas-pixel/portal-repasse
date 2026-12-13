@@ -13,7 +13,8 @@ import type { ResumoImportacao } from "@/lib/server/pastas";
 const mensagemDe = (e: unknown) => (e instanceof Error ? e.message : "Não foi possível ler a planilha.");
 
 export default function ImportarPlanilhaPage() {
-  const { conferir, importar } = useImportacao();
+  const { conferir, importar, preparar } = useImportacao();
+  const [preparo, setPreparo] = useState<{ total: number; feitas: number; fim: boolean } | null>(null);
   const [planilha, setPlanilha] = useState<PlanilhaConferida | null>(null);
   const [resultado, setResultado] = useState<ResumoImportacao | null>(null);
   const [ocupado, setOcupado] = useState<"lendo" | "gravando" | null>(null);
@@ -23,6 +24,7 @@ export default function ImportarPlanilhaPage() {
   function recomecar() {
     setPlanilha(null);
     setResultado(null);
+    setPreparo(null);
     setErro(null);
   }
 
@@ -49,8 +51,13 @@ export default function ImportarPlanilhaPage() {
     setErro(null);
     setOcupado("gravando");
     try {
-      setResultado(await importar(planilha.nomeArquivo, planilha.leitura.linhas));
+      const resumo = await importar(planilha.nomeArquivo, planilha.leitura.linhas);
+      setResultado(resumo);
       setPlanilha(null);
+      // Sem esperar: a importação já terminou.
+      const total = resumo.pendentesIA.length;
+      setPreparo({ total, feitas: 0, fim: !total });
+      if (total) preparar(resumo.pendentesIA, (feitas) => setPreparo({ total, feitas, fim: false })).then((feitas) => setPreparo({ total, feitas, fim: true }));
     } catch (e) {
       setErro(mensagemDe(e));
     } finally {
@@ -71,7 +78,20 @@ export default function ImportarPlanilhaPage() {
       )}
 
       {resultado ? (
-        <Resultado resumo={resultado} onOutra={recomecar} />
+        <>
+          <Resultado resumo={resultado} onOutra={recomecar} />
+          {preparo && (
+            <p role="status" className="surface-card px-4 py-2 text-sm text-ink-secondary dark:text-white/70">
+              {!preparo.total
+                ? "Nenhum card com novidade: a IA não foi chamada."
+                : !preparo.fim
+                  ? `Preparando cards com IA: ${preparo.feitas} de ${preparo.total}. Pode ir para a fila, que ela continua o que faltar.`
+                  : preparo.feitas === preparo.total
+                    ? `A IA preparou ${preparo.feitas} ${preparo.feitas === 1 ? "card" : "cards"}.`
+                    : `A IA preparou ${preparo.feitas} de ${preparo.total} cards. Os demais mostram a mensagem das regras.`}
+            </p>
+          )}
+        </>
       ) : planilha ? (
         <Conferencia planilha={planilha} gravando={ocupado === "gravando"} onConfirmar={confirmar} onCancelar={recomecar} />
       ) : (

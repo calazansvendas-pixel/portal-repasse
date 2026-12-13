@@ -4,20 +4,24 @@ import { createHash, randomBytes } from "node:crypto";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { COLECAO_REGRAS, ORIGEM_SUGERIDA, regraPadrao } from "@/lib/etapas/regras";
 import { COLECAO_PASTAS, chaveChecklist, chavePasta, type Importacao, type PastaOperacional } from "@/lib/kanban/pastas";
-import { documentosDaPasta } from "@/lib/kanban/documentos";
+import { chave, documentosDaPasta, idDoExtra, type ItemEspecifico } from "@/lib/kanban/documentos";
 import {
   COLECAO_LOTES,
   aplicarLinha,
   estadoDaPasta,
   reverterPasta,
   type LoteImportacao,
+  type PastaComNotas,
   type ResumoExclusao,
+  type Selecionada,
 } from "@/lib/kanban/lotes";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
+import { motivoDoRetorno } from "@/lib/kanban/espera";
+import { decidirIA, hashConteudo } from "@/lib/kanban/iaCard";
+import { camposDeRetorno, eventoDeRetorno } from "@/lib/server/operacao";
+import { registrarEventos, type Autor, type EventoPendente } from "@/lib/server/auditoria";
 import { ANALISTA_PADRAO } from "@/lib/services/taskRouter";
 import { normalize } from "@/lib/utils/texto";
-
-type Autor = { uid: string; nome: string | null };
 
 export interface ResumoImportacao {
   importId: string;
@@ -25,6 +29,8 @@ export interface ResumoImportacao {
   atualizadas: number;
   mudaramDeEtapa: number;
   regrasSugeridas: string[];
+  /** Cards com novidade, marcados para a IA preparar. */
+  pendentesIA: string[];
 }
 
 export const idDaPasta = (linha: LinhaImportada) => createHash("sha256").update(chavePasta(linha)).digest("hex").slice(0, 40);
@@ -73,7 +79,7 @@ export async function importarPastas(
 ): Promise<ResumoImportacao> {
   const unicas = semRepetidas(linhas);
   const importId = `${agora.replace(/\D/g, "").slice(0, 14)}-${randomBytes(4).toString("hex")}`;
-  const resumo: ResumoImportacao = { importId, novas: 0, atualizadas: 0, mudaramDeEtapa: 0, regrasSugeridas: [] };
+  const resumo: ResumoImportacao = { importId, novas: 0, atualizadas: 0, mudaramDeEtapa: 0, regrasSugeridas: [], pendentesIA: [] };
   const colecao = db.collection(COLECAO_PASTAS);
   // O lote é registrado antes das pastas: se a gravação parar no meio, ele ainda pode ser excluído.
   const refLote = db.collection(COLECAO_LOTES).doc(importId);
@@ -87,11 +93,17 @@ export async function importarPastas(
     pastasAtualizadas: 0,
   };
   await refLote.set(registro);
+  // Só entra no log o que foi mesmo gravado; o `finally` registra também uma importação que parou no meio.
+  const eventos: EventoPendente[] = [];
 
+  try {
   for (let i = 0; i < unicas.length; i += 300) {
     const grupo = unicas.slice(i, i + 300);
     const existentes = await db.getAll(...grupo.map(([id]) => colecao.doc(id)));
     const lote = db.batch();
+    const doGrupo: EventoPendente[] = [];
+    const paraIA: string[] = [];
+    const pedidoIA = (linha: LinhaImportada) => ({ hash: hashConteudo(linha), importId, tentativas: 0 });
     grupo.forEach(([id, linha], j) => {
       const ref = colecao.doc(id);
       const antes = existentes[j].exists ? (existentes[j].data() as PastaOperacional) : null;
@@ -100,24 +112,56 @@ export async function importarPastas(
       if (!antes) {
         resumo.novas++;
         // `create` nunca sobrescreve uma pasta que já exista.
-        lote.create(ref, { ...aplicarLinha(null, linha, agora), criadoEm: agora, importIdOrigem: importId, historicoImportacoes: [entrada] });
+        const precisa = decidirIA(null, linha) === "processar";
+        if (precisa) paraIA.push(id);
+        const nova = {
+          ...aplicarLinha(null, linha, agora),
+          criadoEm: agora,
+          importIdOrigem: importId,
+          historicoImportacoes: [entrada],
+          ...(precisa ? { iaPendente: pedidoIA(linha) } : {}),
+        };
+        lote.create(ref, nova);
+        doGrupo.push({ tipo: "IMPORTACAO_CRIADA", pasta: { ...nova, id }, detalhes: { importId, nomeArquivo } });
         return;
       }
       resumo.atualizadas++;
       if (antes.etapa !== linha.etapa) resumo.mudaramDeEtapa++;
       // Pasta de antes do registro de lotes: guarda como ela estava, para poder voltar.
       const semFoto = !antes.estadoBase && antes.historicoImportacoes.some((h) => !h.linha);
+      const estado = aplicarLinha(estadoDaPasta(antes), linha, agora);
+      const anterior = { ...antes, id };
+      const depois = { ...antes, ...estado, id };
+      const mudou = antes.etapa !== linha.etapa;
+      doGrupo.push({ tipo: "IMPORTACAO_ATUALIZADA", pasta: depois, detalhes: { importId, nomeArquivo, mudouEtapa: mudou } });
+      if (mudou) {
+        doGrupo.push({ tipo: "ETAPA_ALTERADA", pasta: depois, antes: anterior, detalhes: { importId, etapaAnterior: antes.etapa, etapaNova: linha.etapa } });
+      }
+      // Aguardando: etapa ou texto novo (ou prazo vencido) devolve a pasta à fila.
+      const retorno = motivoDoRetorno(antes, linha, agora);
+      if (retorno) doGrupo.push(eventoDeRetorno(anterior, retorno, { importId }));
+      // Só com novidade: card repetido ou parado em "Aguardando" não gasta chamada.
+      const decisao = decidirIA(antes, linha, antes.statusOperacional === "AGUARDANDO" && !retorno);
+      if (decisao === "processar") paraIA.push(id);
       lote.update(ref, {
-        ...aplicarLinha(estadoDaPasta(antes), linha, agora),
+        ...estado,
+        ...(decisao === "processar" ? { iaPendente: pedidoIA(linha) } : decisao === "repetido" ? {} : { iaPendente: FieldValue.delete() }),
+        ...(retorno ? camposDeRetorno(retorno, agora) : {}),
         ...(semFoto ? { estadoBase: estadoDaPasta(antes) } : {}),
         historicoImportacoes: FieldValue.arrayUnion(entrada),
       });
     });
     await lote.commit();
+    eventos.push(...doGrupo);
+    resumo.pendentesIA.push(...paraIA);
   }
   await refLote.update({ pastasCriadas: resumo.novas, pastasAtualizadas: resumo.atualizadas });
 
   resumo.regrasSugeridas = await gravarRegrasSugeridas(db, [...new Set(unicas.map(([, l]) => l.etapa))], autor, agora);
+  } finally {
+    // Depois das regras sugeridas: a responsável já é a que passa a valer para a pasta.
+    await registrarEventos(db, autor, eventos);
+  }
   return resumo;
 }
 
@@ -127,40 +171,109 @@ export async function listarLotes(db: Firestore): Promise<LoteImportacao[]> {
   return snap.docs.map((d) => d.data() as LoteImportacao).sort((a, b) => b.dataHoraImportacao.localeCompare(a.dataHoraImportacao));
 }
 
+const pastasDoLote = async (db: Firestore, importId: string) =>
+  (await db.collection(COLECAO_PASTAS).get()).docs.filter((d) => (d.data() as PastaOperacional).historicoImportacoes.some((h) => h.importId === importId));
+
+/** Os cards com nota que a exclusão do lote alcança. Só lê. null = lote não existe. */
+export async function conferirExclusao(db: Firestore, importId: string): Promise<PastaComNotas[] | null> {
+  if (!(await db.collection(COLECAO_LOTES).doc(importId).get()).exists) return null;
+  return (await pastasDoLote(db, importId))
+    .flatMap((d) => {
+      const pasta = d.data() as PastaOperacional;
+      const notas = pasta.notasOperacionais?.length ?? 0;
+      if (!notas) return [];
+      const volta = reverterPasta(pasta, importId);
+      const etapaRestaurada = volta?.tipo === "restaurar" ? volta.estado.etapa : null;
+      return [{ id: d.id, numero: pasta.numero ?? "", cliente: pasta.cliente, etapa: pasta.etapa, notas, etapaRestaurada }];
+    })
+    .sort((a, b) => a.cliente.localeCompare(b.cliente, "pt-BR"));
+}
+
 /**
  * Desfaz só o que o lote fez: remove os cards que só existiam por causa dele e devolve os demais ao
- * estado anterior, sem tocar no checklist. Pode ser repetida se parar no meio. null = lote não existe.
+ * estado anterior, sem tocar no checklist nem nas notas. Card com nota só é apagado se vier em
+ * `selecionadas`. Quem fica e estava aguardando volta para a fila ativa.
+ * Pode ser repetida se parar no meio. null = lote não existe.
  */
-export async function excluirLote(db: Firestore, importId: string): Promise<ResumoExclusao | null> {
+export async function excluirLote(
+  db: Firestore,
+  importId: string,
+  autor: Autor,
+  selecionadas: Selecionada[] = [],
+  agora = new Date().toISOString()
+): Promise<ResumoExclusao | null> {
   const refLote = db.collection(COLECAO_LOTES).doc(importId);
-  if (!(await refLote.get()).exists) return null;
-  const snap = await db.collection(COLECAO_PASTAS).get();
-  const afetadas = snap.docs.filter((d) => (d.data() as PastaOperacional).historicoImportacoes.some((h) => h.importId === importId));
-  const resumo: ResumoExclusao = { removidas: 0, restauradas: 0 };
+  const registro = await refLote.get();
+  if (!registro.exists) return null;
+  const { nomeArquivo = "" } = registro.data() as Partial<LoteImportacao>;
+  const afetadas = await pastasDoLote(db, importId);
+  const notasVistas = new Map(selecionadas.map((s) => [s.id, s.notas]));
+  const resumo: ResumoExclusao = { removidas: 0, restauradas: 0, preservadas: 0, retornadas: 0, protegidas: 0 };
 
   for (let i = 0; i < afetadas.length; i += 20) {
-    await Promise.all(
+    const eventos: EventoPendente[] = [];
+    const feitos = await Promise.allSettled(
       afetadas.slice(i, i + 20).map(async (d) => {
         const ref = db.collection(COLECAO_PASTAS).doc(d.id);
         // Relê dentro da transação: outra importação ou marcação pode ter acontecido agora.
         const feito = await db.runTransaction(async (t) => {
           const atual = await t.get(ref);
           const volta = atual.exists ? reverterPasta(atual.data() as PastaOperacional, importId) : null;
-          if (volta?.tipo === "remover") t.delete(ref);
-          if (volta?.tipo === "restaurar") {
+          if (!volta) return null;
+          const antes = { ...(atual.data() as PastaOperacional), id: d.id };
+          const notas = antes.notasOperacionais?.length ?? 0;
+          const marcada = notas > 0 && notasVistas.has(d.id);
+          // Nota escrita depois da conferência: o administrador não a viu, então o card fica.
+          const apagarComNotas = marcada && notasVistas.get(d.id) === notas;
+          const tipo = apagarComNotas ? ("remover" as const) : volta.tipo;
+          const retorno = tipo !== "remover" && antes.statusOperacional === "AGUARDANDO";
+          // `notasOperacionais` nunca entra numa atualização: fica exatamente como estava.
+          const espera = retorno ? camposDeRetorno("LOTE_EXCLUIDO", agora) : {};
+          // Itens que a IA criou por causa deste lote saem junto, salvo os já marcados.
+          const marcados = new Set(antes.checklist?.documentos ?? []);
+          const itens = antes.documentosEspecificos ?? [];
+          const ficam = itens.filter((i) => i.importId !== importId || marcados.has(i.id));
+          const semIA = { iaPendente: FieldValue.delete(), ...(ficam.length < itens.length ? { documentosEspecificos: ficam } : {}) };
+          if (tipo === "remover") t.delete(ref);
+          else if (volta.tipo === "restaurar") {
             t.update(ref, {
               ...volta.estado,
+              ...espera,
+              ...semIA,
               criadoEm: volta.criadoEm,
               importIdOrigem: volta.importIdOrigem ?? FieldValue.delete(),
               historicoImportacoes: volta.historico,
             });
-          }
-          return volta?.tipo;
+          } else t.update(ref, { ...espera, ...semIA, historicoImportacoes: [], importIdOrigem: FieldValue.delete() });
+          const depois = volta.tipo === "restaurar" && tipo !== "remover" ? { ...antes, ...volta.estado } : antes;
+          return { tipo, antes, depois, notas, retorno, protegida: marcada && !apagarComNotas };
         });
-        if (feito === "remover") resumo.removidas++;
-        if (feito === "restaurar") resumo.restauradas++;
+        if (!feito) return;
+        const { tipo, antes, depois, notas, retorno, protegida } = feito;
+        const resultado = ({ remover: "removida", restaurar: "restaurada", preservar: "preservada" } as const)[tipo];
+        resumo[`${resultado}s`]++;
+        if (protegida) resumo.protegidas++;
+        if (retorno) {
+          resumo.retornadas++;
+          eventos.push(eventoDeRetorno(depois, "LOTE_EXCLUIDO", { importId }));
+        }
+        eventos.push({
+          tipo: "LOTE_EXCLUIDO",
+          pasta: antes,
+          detalhes: {
+            importId,
+            nomeArquivo,
+            resultado,
+            etapaAnterior: antes.etapa,
+            etapaNova: tipo === "remover" ? null : depois.etapa,
+            notas,
+          },
+        });
       })
     );
+    await registrarEventos(db, autor, eventos);
+    const falha = feitos.find((f) => f.status === "rejected");
+    if (falha) throw falha.reason;
   }
   await refLote.delete();
   return resumo;
@@ -207,19 +320,85 @@ async function gravarRegrasSugeridas(db: Firestore, codigos: string[], autor: Au
 }
 
 /** Baixa (ou desfaz) um documento. false = a pasta ou o item não existe. */
-export async function marcarDocumento(db: Firestore, id: string, documento: string, marcado: boolean): Promise<boolean> {
+export async function marcarDocumento(db: Firestore, id: string, documento: string, marcado: boolean, autor: Autor): Promise<boolean> {
   const ref = db.collection(COLECAO_PASTAS).doc(id);
-  const snap = await ref.get();
-  if (!snap.exists || !documentosDaPasta(snap.data() as PastaOperacional).some((d) => d.id === documento)) return false;
-  // Item a item: duas pessoas marcando ao mesmo tempo não se sobrescrevem.
-  await ref.update({ "checklist.documentos": marcado ? FieldValue.arrayUnion(documento) : FieldValue.arrayRemove(documento) });
+  const feito = await db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return null;
+    const pasta = { ...(snap.data() as PastaOperacional), id };
+    const item = documentosDaPasta(pasta).find((d) => d.id === documento);
+    if (!item) return null;
+    // Item a item: duas pessoas marcando ao mesmo tempo não se sobrescrevem.
+    t.update(ref, { "checklist.documentos": marcado ? FieldValue.arrayUnion(documento) : FieldValue.arrayRemove(documento) });
+    return { pasta, texto: item.texto, mudou: (pasta.checklist?.documentos ?? []).includes(documento) !== marcado };
+  });
+  if (!feito) return false;
+  if (feito.mudou) {
+    const tipo = marcado ? "CHECKLIST_MARCADO" : "CHECKLIST_DESMARCADO";
+    await registrarEventos(db, autor, [{ tipo, pasta: feito.pasta, detalhes: { lista: "documentos", item: feito.texto, itemId: documento } }]);
+  }
+  return true;
+}
+
+/** Acrescenta um item ao checklist só deste card. */
+export async function adicionarItem(
+  db: Firestore,
+  id: string,
+  texto: string,
+  autor: Autor,
+  agora = new Date().toISOString()
+): Promise<"ok" | "nao_existe" | "repetido"> {
+  const ref = db.collection(COLECAO_PASTAS).doc(id);
+  const feito = await db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return "nao_existe" as const;
+    const pasta = { ...(snap.data() as PastaOperacional), id };
+    const item: ItemEspecifico = { id: idDoExtra(texto), texto, criadoEm: agora, autorNome: autor.nome ?? "" };
+    if (documentosDaPasta(pasta).some((d) => d.id === item.id || chave(d.texto) === chave(texto))) return "repetido" as const;
+    t.update(ref, { documentosEspecificos: FieldValue.arrayUnion(item) });
+    return { pasta, item };
+  });
+  if (typeof feito === "string") return feito;
+  await registrarEventos(db, autor, [{ tipo: "ITEM_ADICIONADO", pasta: feito.pasta, detalhes: { item: texto, itemId: feito.item.id } }]);
+  return "ok";
+}
+
+/** Só retira o que foi adicionado à mão. false = o item não existe. */
+export async function removerItem(db: Firestore, id: string, itemId: string, autor: Autor): Promise<boolean> {
+  const ref = db.collection(COLECAO_PASTAS).doc(id);
+  const feito = await db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return null;
+    const pasta = { ...(snap.data() as PastaOperacional), id };
+    const item = pasta.documentosEspecificos?.find((d) => d.id === itemId);
+    if (!item) return null;
+    t.update(ref, { documentosEspecificos: FieldValue.arrayRemove(item), "checklist.documentos": FieldValue.arrayRemove(itemId) });
+    return { pasta, item };
+  });
+  if (!feito) return false;
+  await registrarEventos(db, autor, [{ tipo: "ITEM_REMOVIDO", pasta: feito.pasta, detalhes: { item: feito.item.texto, itemId } }]);
   return true;
 }
 
 /** false = pasta não existe. */
-export async function marcarChecklist(db: Firestore, id: string, etapa: string, marcados: string[]): Promise<boolean> {
+export async function marcarChecklist(db: Firestore, id: string, etapa: string, marcados: string[], autor: Autor): Promise<boolean> {
   const ref = db.collection(COLECAO_PASTAS).doc(id);
-  if (!(await ref.get()).exists) return false;
-  await ref.update({ [`checklist.${chaveChecklist(etapa)}`]: marcados });
+  const feito = await db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return null;
+    const pasta = { ...(snap.data() as PastaOperacional), id };
+    t.update(ref, { [`checklist.${chaveChecklist(etapa)}`]: marcados });
+    return { pasta, antes: pasta.checklist?.[chaveChecklist(etapa)] ?? [] };
+  });
+  if (!feito) return false;
+  const evento = (tipo: "CHECKLIST_MARCADO" | "CHECKLIST_DESMARCADO") => (item: string) => ({
+    tipo,
+    pasta: feito.pasta,
+    detalhes: { lista: "passos", etapaDoItem: etapa, item },
+  });
+  await registrarEventos(db, autor, [
+    ...marcados.filter((p) => !feito.antes.includes(p)).map(evento("CHECKLIST_MARCADO")),
+    ...feito.antes.filter((p) => !marcados.includes(p)).map(evento("CHECKLIST_DESMARCADO")),
+  ]);
   return true;
 }

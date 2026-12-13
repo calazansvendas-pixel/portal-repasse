@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { FileUp } from "lucide-react";
+import { EXTENSOES_ACEITAS } from "@/lib/kanban/lerArquivo";
 import { cn } from "@/lib/utils/cn";
 
 /** Área para clicar ou arrastar a planilha. */
@@ -32,10 +33,10 @@ export function ZonaDeArquivo({ lendo, onArquivo }: { lendo: boolean; onArquivo:
           <FileUp size={24} strokeWidth={1.75} />
         </span>
         <span className="text-sm font-semibold text-ink-primary dark:text-white">{lendo ? "Lendo a planilha…" : "Selecionar planilha do funil/repasse"}</span>
-        <span className="text-xs text-ink-muted">Clique ou arraste um arquivo .xlsx ou .csv. Nada é gravado antes da sua confirmação.</span>
+        <span className="text-xs text-ink-muted">Clique ou arraste um arquivo .xlsx, .xls, .csv ou .tsv. Nada é gravado antes da sua confirmação.</span>
         <input
           type="file"
-          accept=".xlsx,.csv"
+          accept={EXTENSOES_ACEITAS.join(",")}
           className="sr-only"
           disabled={lendo}
           onChange={(e) => {

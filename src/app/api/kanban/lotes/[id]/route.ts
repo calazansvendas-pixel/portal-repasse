@@ -1,19 +1,39 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { autorizarKanban } from "@/lib/server/kanban";
-import { excluirLote } from "@/lib/server/pastas";
+import { conferirExclusao, excluirLote } from "@/lib/server/pastas";
 import { respostaDeErro } from "@/lib/server/usuarios";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-/** Desfaz uma planilha importada. */
+const ID_LOTE = /^\d{14}-[a-f0-9]{8}$/;
+const naoEncontrada = () => NextResponse.json({ erro: "Importação não encontrada. Ela pode já ter sido excluída." }, { status: 404 });
+
+/** Antes de excluir: os cards com nota que a planilha alcança. */
+export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const auth = await autorizarKanban(req, "importar_planilha");
+    if (auth instanceof NextResponse) return auth;
+    const comNotas = ID_LOTE.test(params.id) ? await conferirExclusao(getAdminDb(), params.id) : null;
+    return comNotas ? NextResponse.json({ comNotas }) : naoEncontrada();
+  } catch (error) {
+    return respostaDeErro("kanban/lotes/GET", error);
+  }
+}
+
+/** Desfaz uma planilha importada. `excluir`: os cards com nota que o administrador marcou. */
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const auth = await autorizarKanban(req, "importar_planilha");
     if (auth instanceof NextResponse) return auth;
-    const resumo = /^\d{14}-[a-f0-9]{8}$/.test(params.id) ? await excluirLote(getAdminDb(), params.id) : null;
-    if (!resumo) return NextResponse.json({ erro: "Importação não encontrada. Ela pode já ter sido excluída." }, { status: 404 });
+    // Sem corpo (ou corpo inválido), nenhum card com nota é apagado.
+    const corpo = await req.json().catch(() => null);
+    const selecionadas = (Array.isArray(corpo?.excluir) ? corpo.excluir : []).filter(
+      (s: { id?: unknown; notas?: unknown }) => typeof s?.id === "string" && typeof s?.notas === "number"
+    );
+    const resumo = ID_LOTE.test(params.id) ? await excluirLote(getAdminDb(), params.id, auth, selecionadas) : null;
+    if (!resumo) return naoEncontrada();
     console.info(`[kanban/lotes] ${params.id} excluído por ${auth.uid}: ${resumo.removidas} removidas, ${resumo.restauradas} restauradas`);
     return NextResponse.json({ resumo });
   } catch (error) {

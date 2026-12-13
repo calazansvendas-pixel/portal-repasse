@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import type { Regra } from "@/lib/etapas/regras";
-import type { LoteImportacao, ResumoExclusao } from "@/lib/kanban/lotes";
+import type { ChecklistDoCard } from "@/lib/kanban/checklist";
+import type { LoteImportacao, PastaComNotas, ResumoExclusao, Selecionada } from "@/lib/kanban/lotes";
 import type { PastaOperacional } from "@/lib/kanban/pastas";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
-import type { TextoDaPasta } from "@/lib/server/ia";
+import { prepararCards } from "@/lib/hooks/prepararCards";
+import type { Geracao } from "@/lib/server/iaCards";
 import type { ItemPrevia, ResumoImportacao } from "@/lib/server/pastas";
 
 export interface DadosKanban {
@@ -45,7 +47,8 @@ export function useImportacao() {
     (await chamar("/previa", "POST", { nomeArquivo, linhas })).itens;
   const importar = async (nomeArquivo: string, linhas: LinhaImportada[]): Promise<ResumoImportacao> =>
     (await chamar("", "POST", { nomeArquivo, linhas })).resumo;
-  return { conferir, importar };
+  const preparar = (ids: string[], andamento: (preparadas: number) => void) => prepararCards(chamar, ids, andamento);
+  return { conferir, importar, preparar };
 }
 
 /** Histórico de planilhas importadas. `versao` muda quando uma nova é gravada. */
@@ -68,15 +71,17 @@ export function useLotes(versao: number) {
     if (firebaseUser) recarregar();
   }, [firebaseUser, recarregar, versao]);
 
-  async function excluir(importId: string): Promise<ResumoExclusao> {
+  const conferirExclusao = async (importId: string): Promise<PastaComNotas[]> => (await chamar(`/lotes/${importId}`, "GET")).comNotas;
+
+  async function excluir(importId: string, selecionadas: Selecionada[]): Promise<ResumoExclusao> {
     try {
-      return (await chamar(`/lotes/${importId}`, "DELETE")).resumo;
+      return (await chamar(`/lotes/${importId}`, "DELETE", { excluir: selecionadas })).resumo;
     } finally {
       await recarregar();
     }
   }
 
-  return { lotes, erro, excluir };
+  return { lotes, erro, conferirExclusao, excluir };
 }
 
 /** Quadro da Fila Kanban. */
@@ -102,6 +107,21 @@ export function useKanban() {
     if (firebaseUser) recarregar();
   }, [firebaseUser, recarregar]);
 
+  // Retoma, uma vez por abertura, o que a importação marcou e ainda não foi preparado.
+  const [preparando, setPreparando] = useState(0);
+  const retomou = useRef(false);
+  useEffect(() => {
+    if (!dados?.iaDisponivel || retomou.current) return;
+    retomou.current = true;
+    const ids = dados.pastas.filter((p) => p.iaPendente).map((p) => p.id);
+    if (!ids.length) return;
+    setPreparando(ids.length);
+    prepararCards(chamar, ids, (feitas) => {
+      setPreparando(Math.max(ids.length - feitas, 0));
+      recarregar();
+    }).finally(() => setPreparando(0));
+  }, [dados, chamar, recarregar]);
+
   /** Devolve a mensagem de erro, se houver. */
   async function marcar(id: string, etapa: string, marcados: string[]): Promise<string | null> {
     try {
@@ -122,8 +142,30 @@ export function useKanban() {
     }
   }
 
-  const gerarComIA = (id: string, modo: string, falouPorTelefone: boolean): Promise<TextoDaPasta> =>
-    chamar(`/${id}/mensagem`, "POST", { modo, falouPorTelefone });
+  const gerarComIA = (id: string, modo: string, falouPorTelefone: boolean, checklist: ChecklistDoCard, forcar: boolean): Promise<Geracao> =>
+    chamar(`/${id}/mensagem`, "POST", { modo, falouPorTelefone, checklist, forcar });
 
-  return { dados, erro, recarregar, marcar, baixar, gerarComIA };
+  /** Só para o log de auditoria: uma falha aqui não interrompe quem copiou. */
+  const registrarCopia = (id: string, copia: { modo: string; falouPorTelefone: boolean; origem: "ia" | "regras" }) => {
+    chamar(`/${id}/mensagem`, "PUT", copia).catch(() => {});
+  };
+
+  /** Grava e relê o quadro. Devolve a mensagem de erro, se houver. */
+  async function gravar(caminho: string, method: string, corpo?: object): Promise<string | null> {
+    try {
+      await chamar(caminho, method, corpo);
+      return null;
+    } catch (e) {
+      return mensagemDe(e);
+    } finally {
+      await recarregar();
+    }
+  }
+  const adicionarNota = (id: string, texto: string) => gravar(`/${id}/notas`, "POST", { texto });
+  const aguardar = (id: string, motivo: string) => gravar(`/${id}/aguardando`, "POST", { motivo });
+  const retomar = (id: string) => gravar(`/${id}/aguardando`, "DELETE");
+  const adicionarItem = (id: string, texto: string) => gravar(`/${id}/itens`, "POST", { texto });
+  const removerItem = (id: string, item: string) => gravar(`/${id}/itens`, "DELETE", { item });
+
+  return { dados, erro, preparando, recarregar, marcar, baixar, gerarComIA, registrarCopia, adicionarNota, aguardar, retomar, adicionarItem, removerItem };
 }

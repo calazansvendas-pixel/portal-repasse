@@ -1,5 +1,6 @@
 // Sugestões de fala ao corretor, uma por etapa. São só para copiar e colar: nada é enviado pelo
-// sistema. Placeholders: {cliente} {empreendimento} {unidade} {observacao} {financiamento} e, vindos
+// sistema. A observação da planilha não é colada na mensagem; no card, os documentos pendentes entram
+// em tópicos (ver `mensagemDaPasta`). Placeholders: {cliente} {empreendimento} {unidade} {observacao} {financiamento} e, vindos
 // dos Parâmetros Comerciais, {taxaMCMV} {taxaSBPE}.
 //
 // Regras ao editar estes textos:
@@ -20,41 +21,48 @@ export const modosDaEtapa = (codigo: string) => (codigo === "3.07" ? MODOS_307 :
 
 const SOBRE = "o cliente {cliente} ({empreendimento}, unidade {unidade})";
 const ORDEM_ASSINATURA = "Ordem de assinatura:\n1º Corretor (ao receber o contrato, confira tudo antes de assinar)\n2º Fiador (se houver)\n3º 1º Proponente\n4º 2º Proponente";
-const OBS = "\n\nObservação:\n{observacao}";
 
 const TEXTOS: Record<string, string> = {
-  "0.01": `Olá! Conferimos o cadastro d${SOBRE} no Portal de Repasse. Consegue anexar os documentos que ainda faltam e, com tudo no portal, virar a pasta para 0.99?${OBS}`,
-  "0.04": `Olá! Sobre ${SOBRE}: há um apontamento / CONRES a regularizar. Consegue alinhar com o cliente, nos enviar o comprovante de baixa e virar a pasta para reanálise?${OBS}`,
-  "0.07": `Olá! Sobre ${SOBRE}: há documentação pendente no Portal de Repasse. Consegue enviar os itens abaixo e virar a pasta para 0.99?${OBS}`,
+  "0.01": `Olá! Conferimos o cadastro d${SOBRE} no Portal de Repasse. Consegue anexá-los e, com tudo no portal, virar a pasta para 0.99?`,
+  "0.04": `Olá! Sobre ${SOBRE}: há um apontamento / CONRES a regularizar. Consegue alinhar com o cliente, nos enviar o comprovante de baixa e virar a pasta para reanálise?`,
+  "0.07": `Olá! Sobre ${SOBRE}: há documentação pendente no Portal de Repasse. Consegue enviá-los e virar a pasta para 0.99?`,
   "0.15": `Olá! A pasta d${SOBRE} foi arquivada, mantendo o registro do crédito aprovado. Se o cliente quiser retomar, é só nos chamar.`,
-  "0.80": `Olá! Sobre ${SOBRE}: a pasta está em tratamento comercial. Consegue me posicionar hoje para virarmos para a etapa correta?${OBS}`,
+  "0.80": `Olá! Sobre ${SOBRE}: a pasta está em tratamento comercial. Consegue me posicionar hoje para virarmos para a etapa correta?`,
   "0.99": `Olá! Passando para atualizar sobre ${SOBRE}: a pasta está em análise inicial. Assim que houver posição, avisamos.`,
-  "1.17": `Olá! Sobre ${SOBRE}: ainda faltam itens na documentação. Consegue enviar o que está abaixo e virar a pasta para 0.99?${OBS}`,
+  "1.17": `Olá! Sobre ${SOBRE}: ainda faltam itens na documentação. Consegue enviá-los e virar a pasta para 0.99?`,
   "2.05": `Olá! O crédito d${SOBRE} consta como aprovado ({financiamento}). Vamos alinhar o fluxo de pagamento para você virar a pasta para 3.07?`,
-  "2.051": `Olá! Sobre ${SOBRE}: enviamos a sugestão de fluxo / ajuste da proposta. Consegue nos dar um retorno e virar a pasta para 3.07?${OBS}`,
-  "2.07": `Olá! Sobre ${SOBRE}: estamos acompanhando na agência Caixa o cancelamento da avaliação válida para seguir com a reavaliação. Avisamos assim que houver retorno.${OBS}`,
-  "2.08": `Olá! Sobre ${SOBRE}: a autorização para alteração cadastral está em processamento na agência Caixa. Avisamos assim que houver retorno.${OBS}`,
-  "2.09": `Olá! Sobre ${SOBRE}: o crédito não foi aprovado nesta análise. Vamos avaliar composição de renda ou outra alternativa de fluxo?${OBS}`,
-  "3.10": `Olá! O crédito MCMV d${SOBRE} consta como aprovado. Vamos alinhar o fluxo, o fiador e as pendências para você virar a pasta para 3.07?${OBS}`,
-  "3.11": `Olá! O crédito SBPE d${SOBRE} consta como aprovado. Vamos alinhar o fluxo e as pendências para você virar a pasta para 3.07?${OBS}`,
-  "3.90": `Olá! Sobre ${SOBRE}: o fluxo consta como aprovado e a pasta está na análise de documentos e pesquisas.${OBS}`,
-  "3.99": `Olá! A venda d${SOBRE} consta como cancelada no sistema.${OBS}`,
-  "4.03": `Olá! O crédito d${SOBRE} consta como aprovado pela financeira Direto. Vamos conferir a simulação do fluxo para você virar a pasta para 3.07?${OBS}`,
-  "5.03": `Olá! O contrato d${SOBRE} está em emissão. A conferência de Contrato + Checklist + Aditivo do ITBI é obrigatória antes de assinar.\n\n${ORDEM_ASSINATURA}\n\nTaxas de assinatura na Caixa: MCMV {taxaMCMV} | SBPE {taxaSBPE}.${OBS}`,
-  "5.04": `Olá! Sobre ${SOBRE}: a emissão do contrato depende de documentos pendentes. Consegue enviar o que está abaixo e virar a pasta para 5.03?${OBS}`,
+  "2.051": `Olá! Sobre ${SOBRE}: enviamos a sugestão de fluxo / ajuste da proposta. Consegue nos dar um retorno e virar a pasta para 3.07?`,
+  "2.07": `Olá! Sobre ${SOBRE}: estamos acompanhando na agência Caixa o cancelamento da avaliação válida para seguir com a reavaliação. Avisamos assim que houver retorno.`,
+  "2.08": `Olá! Sobre ${SOBRE}: a autorização para alteração cadastral está em processamento na agência Caixa. Avisamos assim que houver retorno.`,
+  "2.09": `Olá! Sobre ${SOBRE}: o crédito não foi aprovado nesta análise. Vamos avaliar composição de renda ou outra alternativa de fluxo?`,
+  "3.10": `Olá! O crédito MCMV d${SOBRE} consta como aprovado. Vamos alinhar o fluxo, o fiador e as pendências para você virar a pasta para 3.07?`,
+  "3.11": `Olá! O crédito SBPE d${SOBRE} consta como aprovado. Vamos alinhar o fluxo e as pendências para você virar a pasta para 3.07?`,
+  "3.90": `Olá! Sobre ${SOBRE}: o fluxo consta como aprovado e a pasta está na análise de documentos e pesquisas.`,
+  "3.99": `Olá! A venda d${SOBRE} consta como cancelada no sistema.`,
+  "4.03": `Olá! O crédito d${SOBRE} consta como aprovado pela financeira Direto. Vamos conferir a simulação do fluxo para você virar a pasta para 3.07?`,
+  "5.03": `Olá! O contrato d${SOBRE} está em emissão. A conferência de Contrato + Checklist + Aditivo do ITBI é obrigatória antes de assinar.\n\n${ORDEM_ASSINATURA}\n\nTaxas de assinatura na Caixa: MCMV {taxaMCMV} | SBPE {taxaSBPE}.`,
+  "5.04": `Olá! Sobre ${SOBRE}: a emissão do contrato depende de documentos pendentes. Consegue enviá-los e virar a pasta para 5.03?`,
   "5.05": `Assunto: Boleto do sinal — {cliente} (unidade {unidade})\n\nOlá! O boleto do sinal d${SOBRE} vai neste e-mail, junto com a carta de boas-vindas. Por favor, encaminhe o e-mail completo ao cliente — nunca o boleto solto.`,
   "5.06": `Assunto: Pagamento do sinal — {cliente} (unidade {unidade})\n\nOlá! Confirmando o envio do e-mail completo (boleto + carta de boas-vindas) d${SOBRE}. Consegue acompanhar o pagamento antes do vencimento e anexar o comprovante no portal?`,
   "5.07": `Olá! O contrato d${SOBRE} foi emitido sem sinal. Vamos acompanhar a conferência e as assinaturas do Contrato + Checklist + Aditivo do ITBI.\n\n${ORDEM_ASSINATURA}`,
   "5.17": `Olá! Sobre ${SOBRE}: com o sinal pago e as assinaturas, estamos fazendo a conferência geral pela Morar. Se algo precisar de ajuste, avisamos.`,
-  "9.01": `Olá! Parabéns pela venda d${SOBRE}! Para concluir a pasta, ainda precisamos das averbações / pendências abaixo.${OBS}`,
+  "9.01": `Olá! Parabéns pela venda d${SOBRE}! Para concluir a pasta, ainda há averbações / pendências. Consegue nos ajudar a regularizar?`,
   "9.09": `Olá! A pasta d${SOBRE} foi concluída, sem pendências. Obrigado pela parceria!`,
 };
+
+/** No lugar da sugestão que pede documentos, quando todos os do checklist já estão marcados. */
+export const MENSAGENS_CONFERIDAS: Record<string, string> = Object.fromEntries(
+  ["0.01", "0.07", "1.17", "5.04"].map((codigo) => [
+    codigo,
+    `Olá! A conferência dos documentos d${SOBRE} está ok. Consegue virar a pasta para ${codigo === "5.04" ? "5.03" : "0.99"} para darmos andamento?`,
+  ])
+);
 
 export function mensagensSugeridas(codigo: string): Mensagens {
   if (codigo === "3.07") {
     return {
       lancamento: `Olá! Identificamos o lançamento da proposta d${SOBRE}. Ela segue para análise interna e retornamos em breve.`,
-      ajuste: `Olá! Na análise do lançamento d${SOBRE}, precisamos do ajuste abaixo. Depois de ajustar, consegue virar a pasta para 3.07?${OBS}`,
+      ajuste: `Olá! Na análise do lançamento d${SOBRE}, identificamos um ajuste necessário. Consegue alinhar com a gente, ajustar e virar a pasta para 3.07?`,
     };
   }
   return { padrao: TEXTOS[codigo] ?? "" };

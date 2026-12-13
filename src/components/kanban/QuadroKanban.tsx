@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { CartaoPasta } from "@/components/kanban/CartaoPasta";
+import type { ComponentProps } from "react";
 import { Rotulo } from "@/components/admin/ui";
 import { AvisoParametros } from "@/components/ui/AvisoParametros";
 import { ETAPAS_26 } from "@/lib/etapas/catalogo";
 import type { DadosKanban } from "@/lib/hooks/useKanban";
 import { useParametros } from "@/lib/hooks/useParametros";
+import { emEspera } from "@/lib/kanban/espera";
 import { alertasDaPasta, chaveChecklist, distribuir } from "@/lib/kanban/pastas";
-import type { TextoDaPasta } from "@/lib/server/ia";
 import { cn } from "@/lib/utils/cn";
 import { normalize } from "@/lib/utils/texto";
 
@@ -38,11 +39,17 @@ interface Props {
   dados: DadosKanban;
   onMarcar: (id: string, etapa: string, marcados: string[]) => Promise<string | null>;
   onBaixar: (id: string, documento: string, marcado: boolean) => Promise<string | null>;
-  onGerarIA: (id: string, modo: string, falouPorTelefone: boolean) => Promise<TextoDaPasta>;
+  onGerarIA: ComponentProps<typeof CartaoPasta>["onGerarIA"];
+  onCopiar: ComponentProps<typeof CartaoPasta>["onCopiar"];
+  onAdicionarNota: ComponentProps<typeof CartaoPasta>["onAdicionarNota"];
+  onAguardar: ComponentProps<typeof CartaoPasta>["onAguardar"];
+  onRetomar: ComponentProps<typeof CartaoPasta>["onRetomar"];
+  onAdicionarItem: ComponentProps<typeof CartaoPasta>["onAdicionarItem"];
+  onRemoverItem: ComponentProps<typeof CartaoPasta>["onRemoverItem"];
 }
 
 /** Filtros e um bloco por etapa que tenha pasta, na ordem das etapas. */
-export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA }: Props) {
+export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem }: Props) {
   const { parametros, carregando, erro } = useParametros();
   const [colaborador, setColaborador] = useState("");
   const [praca, setPraca] = useState("");
@@ -50,6 +57,7 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA }: Props) {
   const [codigoEtapa, setCodigoEtapa] = useState("");
   const [busca, setBusca] = useState("");
   const [recolhidos, setRecolhidos] = useState<string[]>([]);
+  const [verAguardando, setVerAguardando] = useState(false);
 
   const cards = dados.pastas.map((pasta) => ({ pasta, ...distribuir(pasta, dados.regras, dados.empreendimentos) }));
   const nomes = emOrdem(cards.map((c) => c.responsavel || SEM_RESPONSAVEL));
@@ -67,10 +75,55 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA }: Props) {
   );
   // Atrasadas e com alerta primeiro; depois as que estão há mais tempo na etapa.
   const peso = (c: (typeof cards)[number]) => alertasDaPasta(c.pasta, parametros).length;
+  const ativas = visiveis.filter((c) => !emEspera(c.pasta));
+  const aguardando = visiveis.filter((c) => emEspera(c.pasta)).sort((a, b) => a.pasta.aguardandoPrazoEm!.localeCompare(b.pasta.aguardandoPrazoEm!));
   const blocos = ETAPAS_26.map((etapa) => ({
     etapa,
-    lista: visiveis.filter((c) => c.pasta.etapa === etapa.codigo).sort((a, b) => peso(b) - peso(a) || a.pasta.etapaDesde.localeCompare(b.pasta.etapaDesde)),
+    lista: ativas.filter((c) => c.pasta.etapa === etapa.codigo).sort((a, b) => peso(b) - peso(a) || a.pasta.etapaDesde.localeCompare(b.pasta.etapaDesde)),
   })).filter((c) => c.lista.length > 0);
+
+  const cartao = (c: (typeof cards)[number]) => (
+    <CartaoPasta
+      key={`${c.pasta.id}:${c.pasta.atualizadoEm}`}
+      {...c}
+      parametros={parametros}
+      parametrosProntos={!carregando && !erro}
+      iaDisponivel={dados.iaDisponivel}
+      onMarcar={async (id, codigo, marcados) => {
+        const falha = await onMarcar(id, codigo, marcados);
+        // Mantém a marcação se o card for remontado pelo filtro.
+        if (!falha) c.pasta.checklist = { ...c.pasta.checklist, [chaveChecklist(codigo)]: marcados };
+        return falha;
+      }}
+      onBaixar={async (id, documento, marcado) => {
+        const falha = await onBaixar(id, documento, marcado);
+        if (!falha) {
+          const antes = c.pasta.checklist?.documentos ?? [];
+          const depois = marcado ? [...antes, documento] : antes.filter((x) => x !== documento);
+          c.pasta.checklist = { ...c.pasta.checklist, documentos: depois };
+        }
+        return falha;
+      }}
+      onGerarIA={async (id, modo, falou, checklist, forcar) => {
+        const texto = await onGerarIA(id, modo, falou, checklist, forcar);
+        // Mantém o que a IA gravou se o card for remontado pelo filtro.
+        if (texto.meta) {
+          c.pasta.mensagemSugeridaIA = texto.mensagem;
+          c.pasta.orientacaoIA = texto.orientacao;
+          c.pasta.iaMeta = texto.meta;
+          c.pasta.documentosEspecificos = texto.itens;
+          delete c.pasta.iaPendente;
+        }
+        return texto;
+      }}
+      onCopiar={onCopiar}
+      onAdicionarNota={onAdicionarNota}
+      onAguardar={onAguardar}
+      onRetomar={onRetomar}
+      onAdicionarItem={onAdicionarItem}
+      onRemoverItem={onRemoverItem}
+    />
+  );
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -92,14 +145,34 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA }: Props) {
           </label>
         </div>
         <p className="text-xs text-ink-muted">
-          {visiveis.length} de {cards.length} pastas.
+          {visiveis.length} de {cards.length} pastas: {ativas.length} na fila ativa, {aguardando.length} aguardando.
         </p>
         <AvisoParametros carregando={carregando} erro={erro} />
       </div>
 
+      {aguardando.length > 0 && (
+        <section aria-label="Aguardando Retorno" className="flex min-w-0 flex-col gap-3">
+          <h2>
+            <button
+              type="button"
+              aria-expanded={verAguardando}
+              onClick={() => setVerAguardando((v) => !v)}
+              className="surface-card flex w-full items-center gap-3 px-4 py-2 text-left text-sm font-semibold text-morar-primary transition-colors hover:bg-morar-soft dark:text-brand-300 dark:hover:bg-white/5"
+            >
+              <span className="min-w-0 flex-1">Aguardando Retorno</span>
+              <span className="shrink-0 rounded-full bg-morar-tint px-2 text-xs tabular-nums dark:bg-white/10">
+                {aguardando.length} {aguardando.length === 1 ? "pasta" : "pastas"}
+              </span>
+              <ChevronDown size={16} className={cn("shrink-0 transition-transform", verAguardando && "rotate-180")} />
+            </button>
+          </h2>
+          <div className={cn("grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3", !verAguardando && "hidden")}>{aguardando.map(cartao)}</div>
+        </section>
+      )}
+
       {blocos.length === 0 && (
         <p className="p-6 text-center text-sm text-ink-muted">
-          {cards.length ? "Nenhuma pasta com esse filtro." : "Nenhuma pasta ainda. Elas aparecem aqui depois que a planilha é importada em “Importar Planilha”."}
+          {aguardando.length ? "Nada na fila ativa: as pastas deste filtro estão aguardando retorno." : cards.length ? "Nenhuma pasta com esse filtro." : "Nenhuma pasta ainda. Elas aparecem aqui depois que a planilha é importada em “Importar Planilha”."}
         </p>
       )}
       {blocos.map(({ etapa, lista }) => {
@@ -124,31 +197,7 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA }: Props) {
             </h2>
             {/* Recolhido só esconde: o que foi marcado no card continua. Filtrado é desmontado. */}
             <div className={cn("grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3", !aberto && "hidden")}>
-              {lista.map((c) => (
-                <CartaoPasta
-                  key={`${c.pasta.id}:${c.pasta.atualizadoEm}`}
-                  {...c}
-                  parametros={parametros}
-                  parametrosProntos={!carregando && !erro}
-                  iaDisponivel={dados.iaDisponivel}
-                  onMarcar={async (id, codigo, marcados) => {
-                    const falha = await onMarcar(id, codigo, marcados);
-                    // Mantém a marcação se o card for remontado pelo filtro.
-                    if (!falha) c.pasta.checklist = { ...c.pasta.checklist, [chaveChecklist(codigo)]: marcados };
-                    return falha;
-                  }}
-                  onBaixar={async (id, documento, marcado) => {
-                    const falha = await onBaixar(id, documento, marcado);
-                    if (!falha) {
-                      const antes = c.pasta.checklist?.documentos ?? [];
-                      const depois = marcado ? [...antes, documento] : antes.filter((x) => x !== documento);
-                      c.pasta.checklist = { ...c.pasta.checklist, documentos: depois };
-                    }
-                    return falha;
-                  }}
-                  onGerarIA={onGerarIA}
-                />
-              ))}
+              {lista.map(cartao)}
             </div>
           </section>
         );

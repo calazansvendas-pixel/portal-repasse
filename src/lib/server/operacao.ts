@@ -1,0 +1,117 @@
+// Ações das colaboradoras sobre a pasta: notas e "Aguardando". Só estes pontos (e o retorno na
+// importação) escrevem esses campos.
+import { randomUUID } from "node:crypto";
+import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { emEspera, esperaVencida, prazoDeEspera, type MotivoRetorno, type NotaOperacional } from "@/lib/kanban/espera";
+import { COLECAO_PASTAS, type PastaOperacional } from "@/lib/kanban/pastas";
+import { registrarEventos, type Autor, type EventoPendente } from "@/lib/server/auditoria";
+
+/** Autor dos retornos que ninguém pediu. */
+export const SISTEMA: Autor = { uid: "sistema", nome: "Sistema" };
+
+/** Campos gravados quando a pasta volta para a fila ativa. */
+export const camposDeRetorno = (motivo: MotivoRetorno, agora: string) => ({
+  statusOperacional: "ATIVO" as const,
+  aguardandoDesde: FieldValue.delete(),
+  aguardandoPrazoEm: FieldValue.delete(),
+  aguardandoMotivo: FieldValue.delete(),
+  aguardandoPorUid: FieldValue.delete(),
+  retornoEm: agora,
+  retornoMotivo: motivo,
+});
+
+export const eventoDeRetorno = (pasta: PastaOperacional, motivo: MotivoRetorno, extra: Record<string, string | null> = {}): EventoPendente => ({
+  tipo: "RETORNO_FILA_ATIVA",
+  pasta,
+  detalhes: { motivo, aguardandoDesde: pasta.aguardandoDesde ?? null, prazoEm: pasta.aguardandoPrazoEm ?? null, ...extra },
+});
+
+/** false = pasta não existe. A nota só é acrescentada: não há como editar nem apagar. */
+export async function adicionarNota(db: Firestore, id: string, texto: string, autor: Autor, agora = new Date().toISOString()): Promise<boolean> {
+  const ref = db.collection(COLECAO_PASTAS).doc(id);
+  const feito = await db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return null;
+    const pasta = { ...(snap.data() as PastaOperacional), id };
+    const nota: NotaOperacional = { id: randomUUID(), texto, autorUid: autor.uid, autorNome: autor.nome ?? "", etapaCodigo: pasta.etapa, criadoEm: agora };
+    t.update(ref, { notasOperacionais: FieldValue.arrayUnion(nota) });
+    return { pasta, nota };
+  });
+  if (!feito) return false;
+  // O texto fica só na pasta: o log guarda a referência.
+  await registrarEventos(db, autor, [{ tipo: "NOTA_ADICIONADA", pasta: feito.pasta, detalhes: { notaId: feito.nota.id } }]);
+  return true;
+}
+
+export async function colocarEmAguardando(
+  db: Firestore,
+  id: string,
+  motivo: string,
+  autor: Autor,
+  agora = new Date().toISOString()
+): Promise<"ok" | "nao_existe" | "ja_aguardando"> {
+  const ref = db.collection(COLECAO_PASTAS).doc(id);
+  const feito = await db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return "nao_existe" as const;
+    const pasta = { ...(snap.data() as PastaOperacional), id };
+    if (emEspera(pasta, new Date(agora))) return "ja_aguardando" as const;
+    const { dias, prazoEm } = prazoDeEspera(pasta.etapa, agora);
+    t.update(ref, {
+      statusOperacional: "AGUARDANDO",
+      aguardandoDesde: agora,
+      aguardandoPrazoEm: prazoEm,
+      aguardandoMotivo: motivo,
+      aguardandoPorUid: autor.uid,
+      retornoEm: FieldValue.delete(),
+      retornoMotivo: FieldValue.delete(),
+    });
+    return { pasta, dias, prazoEm };
+  });
+  if (typeof feito === "string") return feito;
+  await registrarEventos(db, autor, [{ tipo: "STATUS_AGUARDANDO", pasta: feito.pasta, detalhes: { prazoEm: feito.prazoEm, slaDias: feito.dias, motivo } }]);
+  return "ok";
+}
+
+/** Devolve à fila se `vale` ainda for verdade dentro da transação. */
+async function retornar(db: Firestore, id: string, vale: (p: PastaOperacional) => boolean, motivo: MotivoRetorno, agora: string) {
+  const ref = db.collection(COLECAO_PASTAS).doc(id);
+  return db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return null;
+    const pasta = { ...(snap.data() as PastaOperacional), id };
+    if (!vale(pasta)) return null;
+    t.update(ref, camposDeRetorno(motivo, agora));
+    return pasta;
+  });
+}
+
+/** false = a pasta não está aguardando. */
+export async function retomarPasta(db: Firestore, id: string, autor: Autor, agora = new Date().toISOString()): Promise<boolean> {
+  const pasta = await retornar(db, id, (p) => p.statusOperacional === "AGUARDANDO", "MANUAL", agora);
+  if (pasta) await registrarEventos(db, autor, [eventoDeRetorno(pasta, "MANUAL")]);
+  return !!pasta;
+}
+
+/**
+ * Grava o retorno das esperas vencidas. Não há agendador: roda quando alguém abre a fila, e
+ * atualiza a lista recebida.
+ */
+export async function retornarVencidas(db: Firestore, pastas: PastaOperacional[], agora = new Date().toISOString()): Promise<PastaOperacional[]> {
+  const vencidas = pastas.filter((p) => esperaVencida(p, new Date(agora)));
+  if (!vencidas.length) return pastas;
+  const eventos: EventoPendente[] = [];
+  const voltaram = new Set<string>();
+  for (const { id } of vencidas) {
+    const antes = await retornar(db, id, (p) => esperaVencida(p, new Date(agora)), "PRAZO_VENCIDO", agora);
+    if (!antes) continue;
+    voltaram.add(id);
+    eventos.push(eventoDeRetorno(antes, "PRAZO_VENCIDO"));
+  }
+  await registrarEventos(db, SISTEMA, eventos);
+  return pastas.map((p) => {
+    if (!voltaram.has(p.id)) return p;
+    const { aguardandoDesde: _d, aguardandoPrazoEm: _p, aguardandoMotivo: _m, aguardandoPorUid: _u, ...resto } = p;
+    return { ...resto, statusOperacional: "ATIVO", retornoEm: agora, retornoMotivo: "PRAZO_VENCIDO" };
+  });
+}

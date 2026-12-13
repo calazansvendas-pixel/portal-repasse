@@ -1,8 +1,14 @@
 // A pasta operacional (um card do Kanban): alertas, instrução, resumo no tempo e mensagem.
 // Módulo puro: usado pela tela, pelo servidor e pelos testes.
 import { etapaDoCatalogo, rotuloDaEtapa } from "@/lib/etapas/catalogo";
+import { MENSAGENS_CONFERIDAS, mensagensSugeridas } from "@/lib/etapas/mensagens";
 import type { Regra } from "@/lib/etapas/regras";
+import { diasUteisEntre } from "@/lib/kanban/diasUteis";
+import { documentosDaPasta, type ItemEspecifico } from "@/lib/kanban/documentos";
+import { exigenciasDaObservacao } from "@/lib/kanban/exigencias";
+import { ETAPAS_ENCERRADAS, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
 import type { EstadoPasta } from "@/lib/kanban/lotes";
+import type { MotivoRetorno, NotaOperacional, StatusOperacional } from "@/lib/kanban/espera";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
 import { PARAMETROS_PADRAO, reais, type Parametros } from "@/lib/parametros";
 import { montarMensagem, pracaDaPasta, responsavelPadrao, rotearPasta } from "@/lib/services/taskRouter";
@@ -36,6 +42,27 @@ export interface PastaOperacional extends LinhaImportada {
   checklist?: Record<string, string[]>;
   /** Documentos que a IA apontou nesta pasta. */
   documentosExtras?: string[];
+  // Daqui para baixo, só as colaboradoras escrevem: a importação não sobrescreve.
+  /** Itens de checklist que valem só para este card. */
+  documentosEspecificos?: ItemEspecifico[];
+  /** O que a IA preparou; só vale enquanto `iaMeta.hash` bater com o conteúdo atual. */
+  mensagemSugeridaIA?: string;
+  orientacaoIA?: string[];
+  iaMeta?: IaMeta;
+  /** Marcado pela importação, à espera da IA. */
+  iaPendente?: IaPendente;
+  /** Conteúdo em que a IA falhou: a próxima importação tenta de novo. */
+  iaFalhou?: string;
+  /** Anotações manuais, só com acréscimo. */
+  notasOperacionais?: NotaOperacional[];
+  statusOperacional?: StatusOperacional;
+  aguardandoDesde?: string;
+  aguardandoPrazoEm?: string;
+  aguardandoMotivo?: string;
+  aguardandoPorUid?: string;
+  /** Último retorno à fila, para destacar o card. */
+  retornoEm?: string;
+  retornoMotivo?: MotivoRetorno;
 }
 
 /**
@@ -76,10 +103,10 @@ export interface Alerta {
 export function alertasDaPasta(p: PastaOperacional, parametros: Parametros = PARAMETROS_PADRAO, agora = new Date()): Alerta[] {
   const alertas: Alerta[] = [];
   const etapa = etapaDoCatalogo(p.etapa);
-  const naEtapa = diasDesde(p.etapaDesde, agora);
+  const naEtapa = diasUteisEntre(p.etapaDesde, agora);
   if (p.etapa === "0.80") alertas.push({ id: "meta080", rotulo: "META: ZERAR 0.80", detalhe: "Virar imediatamente para a etapa correta.", tom: "critico" });
   if (etapa?.slaDias && naEtapa > etapa.slaDias) {
-    alertas.push({ id: "sla", rotulo: "SLA vencido", detalhe: `${naEtapa} dias nesta etapa (prazo: ${etapa.slaDias}).`, tom: "critico" });
+    alertas.push({ id: "sla", rotulo: "SLA vencido", detalhe: `${naEtapa} dias úteis nesta etapa (prazo: ${etapa.slaDias}).`, tom: "critico" });
   }
   if (["2.05", "3.10", "3.11"].includes(p.etapa)) {
     const dias = diasDesde(p.dataInclusao ? `${p.dataInclusao}T12:00:00-03:00` : p.criadoEm, agora);
@@ -149,17 +176,67 @@ export function resumoDaLinhaDoTempo(historico: Importacao[], agora = new Date()
 /** Etapas em que a mensagem cobra algo do corretor. */
 const COBRANCA = ["0.01", "0.04", "0.07", "1.17", "2.051", "5.04", "5.06", "9.01"];
 
+/** A observação é da equipe: não vai colada na mensagem, mesmo que o texto da regra ainda peça. */
+const BLOCO_OBSERVACAO = /(^|\n)[ \t]*(?:Observação:\s*)?\{observacao\}[ \t]*(?=\n|$)/g;
+
+function documentosGravados(p: PastaOperacional) {
+  const marcados = new Set(p.checklist?.documentos ?? []);
+  const todos = documentosDaPasta(p);
+  return { pendentes: todos.filter((d) => !marcados.has(d.id)).map((d) => d.texto), concluidos: todos.filter((d) => marcados.has(d.id)).map((d) => d.texto) };
+}
+
+const AJUSTE_GENERICO = "identificamos um ajuste necessário.";
+
+/** O que falta entra antes da pergunta final; sem pergunta, a mensagem ganha uma. */
+function comPendencias(mensagem: string, pendentes: string[]): string {
+  const topicos = pendentes.map((d) => `• ${d}`).join("\n");
+  // Frase que já anuncia a lista (termina em ":") dispensa o cabeçalho.
+  const lista = (antes: string) => (antes.endsWith(":") ? topicos : `O que ainda falta:\n${topicos}`);
+  const final = mensagem.match(/^([\s\S]*[.!:])\s+(\p{Lu}(?:(?![.!?]\s)[^\n])*\?)$/u);
+  return final ? `${final[1]}\n\n${lista(final[1])}\n\n${final[2]}` : `${mensagem}\n\n${lista(mensagem)}\n\nConsegue nos enviar esses itens para darmos andamento?`;
+}
+
 export function mensagemDaPasta(
   regra: Regra,
   p: PastaOperacional,
-  opcoes: { modo?: string; falouPorTelefone?: boolean; parametros?: Parametros; agora?: Date } = {}
+  opcoes: {
+    modo?: string;
+    falouPorTelefone?: boolean;
+    parametros?: Parametros;
+    agora?: Date;
+    /** O checklist de documentos como está na tela; sem ele, o gravado. */
+    documentos?: { pendentes: string[]; concluidos: string[] };
+    /** false: sem o resumo da observação (a IA recebe a observação à parte). */
+    exigencias?: boolean;
+  } = {}
 ): string {
   const parametros = opcoes.parametros ?? PARAMETROS_PADRAO;
-  const base = montarMensagem(
-    { mensagens: semImovel(regra.mensagens) },
+  const documentos = opcoes.documentos ?? documentosGravados(p);
+  const cobra = COBRANCA.includes(p.etapa) || (p.etapa === "3.07" && opcoes.modo === "ajuste");
+  const exigencias =
+    cobra && opcoes.exigencias !== false ? exigenciasDaObservacao([p.motivo ?? "", p.observacao], documentos) : { itens: [], cobertos: [] };
+  const conferidos = !documentos.pendentes.length && !exigencias.itens.length && documentos.concluidos.length > 0;
+  const padrao = mensagensSugeridas(p.etapa);
+  const modelos = Object.fromEntries(
+    Object.entries(regra.mensagens).map(([modo, texto]) => [
+      modo,
+      // Só troca a sugestão original: texto escrito pelo gestor vale como está.
+      conferidos && texto === padrao[modo] ? (MENSAGENS_CONFERIDAS[p.etapa] ?? texto) : texto.replace(BLOCO_OBSERVACAO, ""),
+    ])
+  );
+  let base = montarMensagem(
+    { mensagens: semImovel(modelos) },
     { etapa: p.etapa, cliente: p.cliente, produto: p.empreendimento, unidade: p.unidade, observacao: p.observacao, financiamento: p.financiamento },
     { ...opcoes, parametros }
   );
+  const pendencias = ETAPAS_ENCERRADAS.includes(p.etapa)
+    ? []
+    : [...exigencias.itens, ...documentos.pendentes.filter((d) => !exigencias.cobertos.includes(d))];
+  if (pendencias.length) {
+    // Na 3.07, o que há para ajustar substitui a frase genérica.
+    if (p.etapa === "3.07" && opcoes.modo === "ajuste") base = base.replace(AJUSTE_GENERICO, "precisamos ajustar o seguinte:");
+    base = comPendencias(base, pendencias);
+  }
   const extras: string[] = [];
   if (p.etapa === "3.99" && pediuOutraEquipe(p)) extras.push("A pasta foi solicitada por outra equipe: a transferência segue a regra dos 30 dias.");
   if (alertasDaPasta(p, parametros, opcoes.agora).some((a) => a.id === "faixa4")) {

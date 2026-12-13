@@ -1,14 +1,21 @@
 // Regras das 26 etapas no Firestore. Só o servidor (Admin SDK) lê e grava; cada gravação acrescenta
 // um registro em configuracoes_etapas/{id}/historico, que nunca é alterado nem apagado.
 import type { Firestore } from "firebase-admin/firestore";
-import { COLECAO_REGRAS, MENSAGEM_CONFLITO, ehGeral, idDaRegra, regraPadrao, resumirMudancas, type DadosRegra, type Regra } from "@/lib/etapas/regras";
+import { mensagensSugeridas } from "@/lib/etapas/mensagens";
+import { COLECAO_REGRAS, MENSAGEM_CONFLITO, ORIGEM_SUGERIDA, ehGeral, idDaRegra, regraPadrao, resumirMudancas, type DadosRegra, type Regra } from "@/lib/etapas/regras";
 
 type Autor = { uid: string; nome: string | null };
 export type Falha = { erro: string; status: number; conflito?: true };
 
 export async function listarRegras(db: Firestore): Promise<Regra[]> {
   const snap = await db.collection(COLECAO_REGRAS).get();
-  return snap.docs.filter((d) => d.data().removida !== true).map((d) => ({ ...(d.data() as Regra), id: d.id }));
+  return snap.docs
+    .filter((d) => d.data().removida !== true)
+    .map((d) => {
+      const regra = { ...(d.data() as Regra), id: d.id };
+      // Sugestão que nenhum gestor salvou acompanha o texto atual, sem regravar o banco.
+      return regra.origem === ORIGEM_SUGERIDA ? { ...regra, mensagens: mensagensSugeridas(regra.codigo) } : regra;
+    });
 }
 
 /**

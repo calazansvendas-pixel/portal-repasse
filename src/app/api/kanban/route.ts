@@ -4,6 +4,7 @@ import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
 import { listarRegras } from "@/lib/server/etapas";
 import { iaConfigurada } from "@/lib/server/ia";
 import { autorizarKanban, lerPlanilhaEnviada } from "@/lib/server/kanban";
+import { retornarVencidas } from "@/lib/server/operacao";
 import { importarPastas, listarPastas } from "@/lib/server/pastas";
 import { respostaDeErro } from "@/lib/server/usuarios";
 
@@ -17,7 +18,11 @@ export async function GET(req: NextRequest) {
     const db = getAdminDb();
     const [pastas, regras, empreendimentos] = await Promise.all([listarPastas(db), listarRegras(db), listarEmpreendimentos(db)]);
     return NextResponse.json({
-      pastas,
+      // Uma falha ao devolver as vencidas não pode impedir a fila de abrir (a tela já as mostra como ativas).
+      pastas: await retornarVencidas(db, pastas).catch((e) => {
+        console.error("[kanban/GET] retorno das vencidas:", e);
+        return pastas;
+      }),
       regras,
       empreendimentos: empreendimentos.map((e) => ({ nome: e.nome, praca: e.praca })),
       iaDisponivel: iaConfigurada(),

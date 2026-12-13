@@ -1,4 +1,4 @@
-// Transforma as linhas de uma planilha (.xlsx ou .csv, já lidas como matriz) em pastas.
+// Transforma as linhas de uma planilha (Excel ou texto, já lidas como matriz) em pastas.
 // Módulo puro: não depende da biblioteca de Excel.
 import { ETAPAS_26, etapaDoCatalogo } from "@/lib/etapas/catalogo";
 import { normalize } from "@/lib/utils/texto";
@@ -117,10 +117,11 @@ const NOMES: Record<Coluna, string> = {
 /** Avisadas quando faltam (Etapa e Cliente são obrigatórias; as demais são extras). */
 const OPCIONAIS: Coluna[] = ["numero", "empreendimento", "unidade", "corretor", "praca", "dataEtapa", "inclusao", "financiamento", "renda", "observacao"];
 
-// \s e trim() incluem o espaço sem quebra (\u00A0) que o portal exporta.
-const texto = (v: unknown) => (v === null || v === undefined ? "" : String(v).replace(/\s+/g, " ").trim());
+/** Tira o que não se vê: espaço sem quebra (também escrito "&nbsp;") e caracteres de largura zero. */
+const visivel = (v: unknown) => (v === null || v === undefined ? "" : String(v).replace(/&nbsp;|\u00a0/gi, " ").replace(/[\u200b-\u200d\u2060\ufeff]/g, ""));
+const texto = (v: unknown) => visivel(v).replace(/\s+/g, " ").trim();
 /** Observação mantém as quebras de linha. */
-const paragrafo = (v: unknown) => (v === null || v === undefined ? "" : String(v).replace(/\u00a0/g, " ").trim());
+const paragrafo = (v: unknown) => visivel(v).replace(/\r\n?/g, "\n").trim();
 /** NFKD: "1º" vira "1o". */
 const titulo = (v: unknown) => normalize(texto(v).normalize("NFKD"));
 
@@ -147,6 +148,13 @@ export function lerValor(v: unknown): number | null {
   else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
+}
+
+/** Valor em dinheiro sempre como "180.000,00", venha como número (.xlsx) ou texto (.xls do CRM). */
+function lerFinanciamento(v: unknown): string {
+  const s = texto(v);
+  const valor = typeof v === "number" || /^\d[\d.,]*$/.test(s) ? lerValor(v) : null;
+  return valor === null ? s : valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /** Data do Excel, "dd/mm/aaaa" ou "aaaa-mm-dd" → "aaaa-mm-dd". */
@@ -223,7 +231,7 @@ export function lerMatriz(matriz: unknown[][]): Leitura | null {
         praca: texto(valor("praca")),
         observacao: paragrafo(valor("observacao")),
         motivo: texto(valor("motivo")),
-        financiamento: texto(valor("financiamento")),
+        financiamento: lerFinanciamento(valor("financiamento")),
         renda: lerValor(valor("renda")),
         avaliacao: lerValor(valor("avaliacao")),
         dataInclusao: lerData(valor("inclusao")),

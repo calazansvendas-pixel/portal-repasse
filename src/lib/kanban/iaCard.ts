@@ -1,0 +1,90 @@
+// Quando vale gastar uma chamada de IA num card, e quando o que ela escreveu continua valendo.
+// Módulo puro: usado pela tela, pelo servidor e pelos testes.
+import { modosDaEtapa } from "@/lib/etapas/mensagens";
+import { exigenciasDaObservacao } from "@/lib/kanban/exigencias";
+
+/** Arquivada, cancelada ou concluída: não há ação da equipe nem cobrança. */
+export const ETAPAS_ENCERRADAS = ["0.15", "3.99", "9.09"];
+
+/** Depois de tantas falhas, o card só volta à IA numa próxima importação. */
+export const TENTATIVAS_IA = 3;
+
+export interface IaMeta {
+  /** Conteúdo da planilha (etapa, observação e motivo) a que o texto responde. */
+  hash: string;
+  /** O que foi enviado: pendências, notas, observação, situação e telefone. */
+  estado: string;
+  modo: string;
+  falouPorTelefone: boolean;
+  geradaEm: string;
+  resumo: string[];
+}
+
+export interface IaPendente {
+  hash: string;
+  /** Lote que pediu o processamento. */
+  importId: string;
+  tentativas: number;
+  /** Enquanto não vence, outra tela não processa o mesmo card. */
+  reservadoAte?: string;
+}
+
+/** FNV-1a: só para comparar textos, e precisa rodar no navegador e no servidor. */
+function hashTexto(texto: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x1000193;
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x85ebca6b);
+  }
+  return [a, b].map((n) => (n >>> 0).toString(16).padStart(8, "0")).join("");
+}
+
+interface Conteudo {
+  etapa: string;
+  observacao: string;
+  motivo?: string;
+}
+
+const enxuto = (t: string | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
+
+export const hashConteudo = (p: Conteudo) => hashTexto(JSON.stringify([p.etapa, enxuto(p.observacao), enxuto(p.motivo)]));
+
+export const estadoDoPrompt = (e: {
+  documentos: string[];
+  passos: string[];
+  notas: string[];
+  observacao: string;
+  motivo?: string;
+  modo: string;
+  falouPorTelefone: boolean;
+}) =>
+  hashTexto(
+    JSON.stringify([[...e.documentos].sort(), [...e.passos].sort(), [...e.notas].sort(), enxuto(e.observacao), enxuto(e.motivo), e.modo, e.falouPorTelefone])
+  );
+
+export type DecisaoIA = "processar" | "repetido" | "aguardando" | "encerrada";
+
+/** `antes` é o card como estava; `depois`, o que a planilha traz. */
+export function decidirIA(
+  antes: (Conteudo & { iaMeta?: IaMeta; iaPendente?: IaPendente; iaFalhou?: string }) | null,
+  depois: Conteudo,
+  continuaAguardando = false
+): DecisaoIA {
+  if (ETAPAS_ENCERRADAS.includes(depois.etapa)) return "encerrada";
+  if (continuaAguardando) return "aguardando";
+  if (!antes) return "processar";
+  const hash = hashConteudo(depois);
+  if (antes.iaMeta?.hash === hash) return "repetido";
+  if (hashConteudo(antes) !== hash) return "processar";
+  // Mesmo conteúdo de um pedido que ainda não deu certo.
+  return antes.iaPendente?.hash === hash || antes.iaFalhou === hash ? "processar" : "repetido";
+}
+
+/** A situação escolhida sozinha: na 3.07, "ajuste" quando a observação pede alguma coisa. */
+export function modoAutomatico(p: Conteudo): string {
+  const modos = modosDaEtapa(p.etapa);
+  if (p.etapa === "3.07" && exigenciasDaObservacao([p.motivo ?? "", p.observacao], { pendentes: [], concluidos: [] }).itens.length) return "ajuste";
+  return modos[0].id;
+}

@@ -137,7 +137,7 @@ export function CartaoRegraEtapa({ regra, colaboradores, pracas, produtos, onSal
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h2 className="rounded-full bg-morar-primary px-3 py-1 text-xs font-semibold text-white">{rotuloDaEtapa(regra.codigo)}</h2>
           <span className={cn("badge", etapa.slaDias ? "badge-alerta" : "border-morar-field bg-white text-[#5A6560]")}>
-            {etapa.slaDias ? `SLA ${etapa.slaDias} ${etapa.slaDias === 1 ? "dia" : "dias"}` : "Sem SLA"}
+            {etapa.slaDias ? `SLA ${etapa.slaDias} ${etapa.slaDias === 1 ? "dia útil" : "dias úteis"}` : "Sem SLA"}
           </span>
           {regra.codigo === "0.80" && (
             <span className="badge badge-critico">META: ZERAR 0.80</span>
