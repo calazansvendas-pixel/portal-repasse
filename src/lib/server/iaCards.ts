@@ -4,8 +4,8 @@ import { checklistDoCard } from "@/lib/kanban/checklist";
 import { chave, documentosDaPasta, idDoExtra, type ItemEspecifico } from "@/lib/kanban/documentos";
 import { emEspera } from "@/lib/kanban/espera";
 import { cita } from "@/lib/kanban/exigencias";
-import { TENTATIVAS_IA, decidirIA, estadoDoPrompt, hashConteudo, modoAutomatico, situacaoDaEntrada, type IaMeta } from "@/lib/kanban/iaCard";
-import { COLECAO_PASTAS, distribuir, mensagemDaPasta, resumoDaLinhaDoTempo, type PastaOperacional } from "@/lib/kanban/pastas";
+import { TENTATIVAS_IA, decidirIA, hashConteudo, modoAutomatico, type IaMeta } from "@/lib/kanban/iaCard";
+import { COLECAO_PASTAS, distribuir, estadoDaMensagem, mensagemDaPasta, resumoDaLinhaDoTempo, type PastaOperacional } from "@/lib/kanban/pastas";
 import { DOC_PARAMETROS, lerParametros } from "@/lib/parametros";
 import { registrarEventos, type Autor } from "@/lib/server/auditoria";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
@@ -71,16 +71,11 @@ export async function gerarParaCard(
   const checklist = checklistDoCard(pasta, opcoes.tela);
   const hash = hashConteudo(pasta);
   const estadoCom = (novos: string[]) =>
-    estadoDoPrompt({
+    estadoDaMensagem(pasta, regra, {
       documentos: [...checklist.documentos.pendentes, ...novos],
       passos: checklist.passos.pendentes,
-      notas: (pasta.notasOperacionais ?? []).map((n) => n.id),
-      observacao: pasta.observacao,
-      motivo: pasta.motivo,
       modo,
       falouPorTelefone,
-      regra: regra.id === regra.codigo ? regra.acao : `${regra.id}|${regra.acao}`,
-      trajetoria: situacaoDaEntrada(pasta).trajetoria,
     });
 
   if (!opcoes.forcar && pasta.mensagemSugeridaIA && pasta.iaMeta?.hash === hash && pasta.iaMeta.estado === estadoCom([])) {

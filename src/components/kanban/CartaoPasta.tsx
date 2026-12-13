@@ -8,14 +8,15 @@ import { modosDaEtapa } from "@/lib/etapas/mensagens";
 import type { Regra } from "@/lib/etapas/regras";
 import type { ChecklistDoCard } from "@/lib/kanban/checklist";
 import { documentosDaPasta } from "@/lib/kanban/documentos";
-import { estadoDoPrompt, hashConteudo, modoAutomatico } from "@/lib/kanban/iaCard";
+import { hashConteudo, modoAutomatico } from "@/lib/kanban/iaCard";
 import { ROTULO_RETORNO, emEspera, esperaVencida, prazoDeEspera } from "@/lib/kanban/espera";
 import {
+  acaoASeguir,
   alertasDaPasta,
   chaveChecklist,
   dataHoraCurta,
+  estadoDaMensagem,
   mensagemDaPasta,
-  oQueFazer,
   resumoDaLinhaDoTempo,
   type PastaOperacional,
 } from "@/lib/kanban/pastas";
@@ -111,12 +112,9 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   const total = passos.length + documentos.length;
   const feitos = passos.filter((p) => marcados.includes(p)).length + documentos.filter((d) => baixados.includes(d.id)).length;
 
-  const estadoAtual = estadoDoPrompt({
+  const estadoAtual = estadoDaMensagem(pasta, regra, {
     documentos: documentosDaTela.pendentes,
     passos: passos.filter((p) => !marcados.includes(p)),
-    notas: notas.map((n) => n.id),
-    observacao: pasta.observacao,
-    motivo: pasta.motivo,
     modo,
     falouPorTelefone: falou,
   });
@@ -231,24 +229,16 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
         )}
 
         <section>
-          <h4 className="section-label mb-1">O que fazer agora</h4>
-          <ul className="flex flex-col gap-1 text-xs text-ink-primary dark:text-white/90">
-            {oQueFazer(regra, pasta, alertas).map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-          {!!ia?.orientacao?.length && (
-            <div className="mt-2 rounded-md bg-morar-soft p-2 dark:bg-white/5">
-              <h5 className="section-label mb-1">Preparado pela IA para este card</h5>
-              <ul className="flex flex-col gap-1 text-xs text-ink-primary dark:text-white/90">
-                {ia.orientacao.map((frase) => (
-                  <li key={frase} className="break-words">
-                    {frase}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <div className="rounded-md bg-morar-soft p-2 dark:bg-white/5">
+            <h4 className="section-label mb-1">Ação a seguir</h4>
+            <ul className="flex flex-col gap-1 text-xs text-ink-primary dark:text-white/90">
+              {acaoASeguir(ia?.orientacao, total - feitos).map((frase) => (
+                <li key={frase} className="break-words">
+                  {frase}
+                </li>
+              ))}
+            </ul>
+          </div>
           {alertas
             .filter((a) => a.id !== "meta080")
             .map((a) => (
@@ -256,15 +246,6 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
                 {a.detalhe}
               </p>
             ))}
-          <p className="mt-2 whitespace-pre-wrap break-words rounded-md bg-morar-panel p-2 text-xs text-ink-secondary dark:bg-white/5 dark:text-white/70">
-            {pasta.motivo && (
-              <>
-                <b>Motivo:</b> {pasta.motivo}
-                {"\n"}
-              </>
-            )}
-            <b>Observação:</b> {pasta.observacao || "sem observação na última planilha."}
-          </p>
           <label className="mt-2 flex items-center gap-2 text-xs text-ink-primary dark:text-white">
             <input
               type="checkbox"

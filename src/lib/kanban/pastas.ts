@@ -6,7 +6,7 @@ import type { Regra } from "@/lib/etapas/regras";
 import { diasUteisEntre } from "@/lib/kanban/diasUteis";
 import { documentosDaPasta, type ItemEspecifico } from "@/lib/kanban/documentos";
 import { exigenciasDaObservacao } from "@/lib/kanban/exigencias";
-import { ETAPAS_ENCERRADAS, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
+import { ETAPAS_ENCERRADAS, estadoDoPrompt, situacaoDaEntrada, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
 import type { EstadoPasta } from "@/lib/kanban/lotes";
 import type { MotivoRetorno, NotaOperacional, StatusOperacional } from "@/lib/kanban/espera";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
@@ -134,13 +134,31 @@ export function alertasDaPasta(p: PastaOperacional, parametros: Parametros = PAR
 
 const pediuOutraEquipe = (p: Pick<LinhaImportada, "observacao" | "motivo">) => normalize(`${p.motivo ?? ""} ${p.observacao}`).includes("solicitada por outra equipe");
 
-/** A instrução direta do card: o primeiro parágrafo da regra e o que a observação e os alertas pedem. */
-export function oQueFazer(regra: Regra, p: PastaOperacional, alertas: Alerta[]): string[] {
-  const itens = [regra.acao.split(/\n\s*\n/)[0].trim()].filter(Boolean);
-  if (p.etapa === "3.99" && pediuOutraEquipe(p)) itens.push("A observação cita outra equipe: explique a transferência pela regra de 30 dias.");
-  if (alertas.some((a) => a.id === "faixa4")) itens.push("Avise o corretor: se vender na Faixa 4, será necessária uma reavaliação.");
-  if (alertas.some((a) => a.id === "dias25")) itens.push("Priorize: a pasta está perto dos 30 dias.");
-  return itens;
+/** O bloco "Ação a seguir": o que a IA preparou para o card ou, sem isso, o próximo passo. */
+export function acaoASeguir(orientacao: string[] | undefined, pendentes: number): string[] {
+  if (orientacao?.length) return orientacao;
+  if (!pendentes) return ["Confira os dados da pasta e envie a mensagem ao corretor."];
+  return [`Resolva ${pendentes === 1 ? "o item pendente" : `os ${pendentes} itens pendentes`} do checklist e envie a mensagem ao corretor.`];
+}
+
+/**
+ * Retrato do que a IA recebeu além do conteúdo da planilha. Servidor e tela calculam por aqui: se os
+ * dois divergirem, o card acusa mudança que não houve.
+ */
+export function estadoDaMensagem(
+  pasta: PastaOperacional,
+  regra: Pick<Regra, "id" | "codigo" | "acao">,
+  e: { documentos: string[]; passos: string[]; modo: string; falouPorTelefone: boolean }
+): string {
+  return estadoDoPrompt({
+    ...e,
+    notas: (pasta.notasOperacionais ?? []).map((n) => n.id),
+    observacao: pasta.observacao,
+    motivo: pasta.motivo,
+    // Trocar de card também é mudança, mesmo com o mesmo texto de regra.
+    regra: regra.id === regra.codigo ? regra.acao : `${regra.id}|${regra.acao}`,
+    trajetoria: situacaoDaEntrada(pasta).trajetoria,
+  });
 }
 
 const FORMATO = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });

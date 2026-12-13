@@ -723,6 +723,20 @@ conferir("o card Todas/Todos é o fallback", quem("Morada Vitória", "").respons
 conferir("o card principal não pode ser excluído", (await removerExcecao(banco, "0.01", autor)).status === 400);
 }
 
+// ---------------------------------------------------------------------------- ação a seguir
+{
+const { acaoASeguir, estadoDaMensagem } = lib("kanban/pastas");
+conferir("com texto da IA, mostra o texto", acaoASeguir(["Conferir a DARF."], 3)[0] === "Conferir a DARF.");
+conferir("sem texto da IA, o bloco nunca fica vazio", acaoASeguir(undefined, 0).length === 1 && acaoASeguir([], 1)[0].includes("o item pendente") && acaoASeguir([], 3)[0].includes("os 3 itens"));
+const p = { etapa: "0.01", observacao: "x", historicoImportacoes: [] };
+const e = { documentos: ["a"], passos: [], modo: "padrao", falouPorTelefone: false };
+const principal = regraPadrao("0.01");
+conferir("estado muda quando a pasta passa a outro card", estadoDaMensagem(p, principal, e) !== estadoDaMensagem(p, { ...principal, id: "0.01__x" }, e));
+const cartao = fs.readFileSync(path.join(raiz, "src/components/kanban/CartaoPasta.tsx"), "utf8");
+conferir("tela e servidor calculam o estado pela mesma função", [cartao, fs.readFileSync(path.join(raiz, "src/lib/server/iaCards.ts"), "utf8")].every((t) => t.includes("estadoDaMensagem(pasta, regra") && !t.includes("estadoDoPrompt")));
+conferir("card sem os blocos antigos", cartao.includes("Ação a seguir") && !/O que fazer agora|Preparado pela IA|<b>Observação:/.test(cartao));
+}
+
 // ---------------------------------------------------------------------------- dias úteis
 const { somarDiasUteis, diasUteisEntre } = lib("kanban/diasUteis");
 conferir("sexta + 1 dia útil = segunda, na mesma hora", somarDiasUteis("2026-12-11T13:00:00.000Z", 1) === "2026-12-14T13:00:00.000Z");
