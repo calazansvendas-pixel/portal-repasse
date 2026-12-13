@@ -860,6 +860,42 @@ conferir("mudar a lista não altera o prazo já gravado", gravadaEspera() === pr
 for (const f of await lerFeriados(bf)) await removerFeriado(bf, f.data, "Dono");
 conferir("lista esvaziada não volta sozinha", (await lerFeriados(bf)).length === 0);
 
+// Escopo por praça. 08/09/2026 é terça: feriado só em Vitória nesta lista.
+const { municipioDaPraca, MUNICIPIOS } = lib("pracas");
+const escopo = [...FERIADOS_PADRAO, { data: "2026-09-08", nome: "Vitória", abrangencia: "Vitória" }];
+const de = (praca) => datasDosFeriados(escopo, praca);
+const prazoEm = (praca) => prazoDeEspera("0.07", em("2026-09-04"), de(praca)).prazoEm;
+const semMunicipal = prazoDeEspera("0.07", em("2026-09-04"), datasDosFeriados(FERIADOS_PADRAO)).prazoEm;
+conferir("feriado de Vitória adia o prazo de Vitória (e de Jardim Camburi)", prazoEm("Vitória") > semMunicipal && prazoEm("VITORIA") === prazoEm("Vitória") && prazoEm("Jardim Camburi") === prazoEm("Vitória"));
+conferir("e não adia o da Serra, o de Vila Velha nem o de pasta sem praça", ["Serra", "Vila Velha", "", "Cariacica"].every((p) => prazoEm(p) === semMunicipal));
+const venceu = (praca) => {
+  const { slaDias } = etapaDoCatalogo("0.07");
+  const limite = somarDiasUteis(em("2026-09-04"), slaDias + 1, datasDosFeriados(FERIADOS_PADRAO));
+  return alertasDaPasta(card({ etapa: "0.07", etapaDesde: em("2026-09-04") }), PARAMETROS_PADRAO, new Date(limite), de(praca)).some((a) => a.id === "sla");
+};
+conferir("SLA: no mesmo dia vence na Serra e em Vila Velha, não em Vitória", venceu("Serra") && venceu("Vila Velha") && venceu("") && !venceu("Vitória"));
+conferir("feriado de TODAS continua valendo em todas as praças", [...MUNICIPIOS, "Jardim Camburi", ""].every((p) => de(p).has("2026-09-07")));
+conferir("registro antigo sem abrangência vale para todas", datasDosFeriados([{ data: "2026-09-09", nome: "Antigo" }], "Serra").has("2026-09-09"));
+conferir("opções de abrangência são os municípios oficiais", MUNICIPIOS.join() === "Serra,Vila Velha,Vitória" && municipioDaPraca("vila velha") === "Vila Velha");
+conferir("abrangência é normalizada e a desconhecida é recusada", lerFeriado({ data: "2026-09-08", nome: "x", abrangencia: "vitoria" }).abrangencia === "Vitória" && lerFeriado({ data: "2026-09-08", nome: "x" }).abrangencia === "TODAS" && !lerFeriado({ data: "2026-09-08", nome: "x", abrangencia: "Cariacica" }));
+
+const bp = bancoDaFila();
+bp.docs.set("configuracoes_feriados/lista", { feriados: [{ data: "2026-09-07", nome: "Independência" }] });
+conferir("o que já está no banco sem o campo é lido como TODAS", (await lerFeriados(bp))[0].abrangencia === "TODAS" && (await adicionarFeriado(bp, { data: "2026-09-07", nome: "x", abrangencia: "TODAS" }, "Dono")) === null);
+await adicionarFeriado(bp, { data: "2026-09-08", nome: "Vitória", abrangencia: "Vitória" }, "Dono");
+conferir("a mesma data entra em outra praça", (await adicionarFeriado(bp, { data: "2026-09-08", nome: "Serra", abrangencia: "Serra" }, "Dono"))?.length === 3);
+await removerFeriado(bp, "2026-09-08", "Dono", "Serra");
+conferir("remover uma praça não remove a outra", (await lerFeriados(bp)).map((x) => x.abrangencia).join() === "TODAS,Vitória");
+
+const esperaNa = async (praca) => {
+  const linha = { ...base, cliente: `Espera ${praca || "sem praça"}`, empreendimento: "Produto sem praça fixa", praca, etapa: "0.07", dataEtapa: null };
+  await importarPastas(bp, [linha], "p.xlsx", autor, em("2026-09-04"));
+  await colocarEmAguardando(bp, idDaPasta(linha), "", autor, em("2026-09-04"));
+  return bp.docs.get(`pastas_operacionais/${idDaPasta(linha)}`).aguardandoPrazoEm;
+};
+const [emVitoria, naSerra, semPraca] = [await esperaNa("Vitória"), await esperaNa("Serra"), await esperaNa("")];
+conferir("Aguardando grava o prazo com o calendário da praça da pasta", emVitoria === prazoEm("Vitória") && naSerra === semMunicipal && semPraca === semMunicipal);
+
 // A rota de verdade: só Dono e Administrador.
 trocar("server/autenticar", { autenticar: async () => ({ uid: "u", nome: "U", perfil: logado }) });
 const rotaFeriados = carregar(path.join(raiz, "src/app/api/admin/feriados/route.ts"));

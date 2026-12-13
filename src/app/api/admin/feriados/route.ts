@@ -33,9 +33,9 @@ export async function POST(req: NextRequest) {
     const auth = await autorizar(req);
     if (auth instanceof NextResponse) return auth;
     const feriado = lerFeriado(await req.json().catch(() => null));
-    if (!feriado) return erro("Informe uma data válida e o nome do feriado.", 400);
+    if (!feriado) return erro("Informe uma data válida, o nome do feriado e uma praça da lista.", 400);
     const feriados = await adicionarFeriado(getAdminDb(), feriado, auth.nome ?? auth.uid);
-    return feriados ? NextResponse.json({ feriados }) : erro("Essa data já está na lista.", 409);
+    return feriados ? NextResponse.json({ feriados }) : erro("Essa data já está na lista para essa abrangência.", 409);
   } catch (error) {
     return respostaDeErro("admin/feriados/POST", error);
   }
@@ -46,7 +46,7 @@ export async function DELETE(req: NextRequest) {
     const auth = await autorizar(req);
     if (auth instanceof NextResponse) return auth;
     const corpo = await req.json().catch(() => null);
-    const feriados = await removerFeriado(getAdminDb(), String(corpo?.data ?? ""), auth.nome ?? auth.uid);
+    const feriados = await removerFeriado(getAdminDb(), String(corpo?.data ?? ""), auth.nome ?? auth.uid, String(corpo?.abrangencia || "TODAS"));
     return feriados ? NextResponse.json({ feriados }) : erro("Essa data não está na lista.", 404);
   } catch (error) {
     return respostaDeErro("admin/feriados/DELETE", error);

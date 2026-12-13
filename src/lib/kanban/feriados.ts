@@ -1,9 +1,16 @@
 // Feriados descontados na contagem de dias úteis. A lista em uso é a do banco (editada no Painel do
 // Administrador); a daqui só a inicia. Módulo puro.
+import { municipioDaPraca } from "@/lib/pracas";
+
+/** Vale para qualquer praça: nacionais, estaduais e registros sem o campo. */
+export const TODAS = "TODAS";
+
 export interface Feriado {
   /** YYYY-MM-DD */
   data: string;
   nome: string;
+  /** "TODAS" ou um município de `MUNICIPIOS`. Ausente = "TODAS". */
+  abrangencia?: string;
 }
 
 const NACIONAIS: [string, string][] = [
@@ -32,14 +39,25 @@ export const FERIADOS_PADRAO: Feriado[] = ordenarFeriados(
   ])
 );
 
-export const datasDosFeriados = (lista: Feriado[]): ReadonlySet<string> => new Set(lista.map((f) => f.data));
+export const abrangenciaDe = (f: Pick<Feriado, "abrangencia">) => f.abrangencia || TODAS;
 
-/** null = data que não existe no calendário ou sem nome. */
+/** As datas que valem para a praça. Sem praça identificada, só as de "TODAS". */
+export function datasDosFeriados(lista: Feriado[], praca = ""): ReadonlySet<string> {
+  const municipio = municipioDaPraca(praca);
+  return new Set(
+    lista.filter((f) => abrangenciaDe(f) === TODAS || (!!municipio && municipioDaPraca(abrangenciaDe(f)) === municipio)).map((f) => f.data)
+  );
+}
+
+/** null = data que não existe no calendário, sem nome ou com abrangência desconhecida. */
 export function lerFeriado(bruto: unknown): Feriado | null {
-  const { data, nome } = (bruto ?? {}) as Record<string, unknown>;
+  const { data, nome, abrangencia } = (bruto ?? {}) as Record<string, unknown>;
   if (typeof data !== "string" || typeof nome !== "string" || !nome.trim()) return null;
   if (!/^20\d\d-\d\d-\d\d$/.test(data)) return null;
   const lida = new Date(`${data}T12:00:00Z`);
   if (Number.isNaN(lida.getTime()) || lida.toISOString().slice(0, 10) !== data) return null;
-  return { data, nome: nome.trim().slice(0, 80) };
+  const escopo = String(abrangencia || TODAS);
+  const onde = escopo.toUpperCase() === TODAS ? TODAS : municipioDaPraca(escopo);
+  if (!onde) return null;
+  return { data, nome: nome.trim().slice(0, 80), abrangencia: onde };
 }

@@ -60,8 +60,11 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, o
   const [recolhidos, setRecolhidos] = useState<string[]>([]);
   const [verAguardando, setVerAguardando] = useState(false);
 
-  const feriados = datasDosFeriados(dados.feriados);
-  const cards = dados.pastas.map((pasta) => ({ pasta, ...distribuir(pasta, dados.regras, dados.empreendimentos) }));
+  // Cada card conta os dias úteis com o calendário da praça dele.
+  const cards = dados.pastas.map((pasta) => {
+    const destino = distribuir(pasta, dados.regras, dados.empreendimentos);
+    return { pasta, ...destino, feriados: datasDosFeriados(dados.feriados, destino.praca) };
+  });
   const nomes = emOrdem(cards.map((c) => c.responsavel || SEM_RESPONSAVEL));
   const pracas = emOrdem(cards.map((c) => c.praca).filter(Boolean));
   const produtos = emOrdem(cards.map((c) => c.pasta.empreendimento || SEM_PRODUTO));
@@ -76,7 +79,7 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, o
       (!termo || normalize([c.pasta.cliente, c.pasta.empreendimento, c.pasta.unidade, c.pasta.numero, c.pasta.corretor].join(" ")).includes(termo))
   );
   // Atrasadas e com alerta primeiro; depois as que estão há mais tempo na etapa.
-  const peso = (c: (typeof cards)[number]) => alertasDaPasta(c.pasta, parametros, new Date(), feriados).length;
+  const peso = (c: (typeof cards)[number]) => alertasDaPasta(c.pasta, parametros, new Date(), c.feriados).length;
   const ativas = visiveis.filter((c) => !emEspera(c.pasta));
   const aguardando = visiveis.filter((c) => emEspera(c.pasta)).sort((a, b) => a.pasta.aguardandoPrazoEm!.localeCompare(b.pasta.aguardandoPrazoEm!));
   const blocos = ETAPAS_26.map((etapa) => ({
@@ -89,7 +92,6 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, o
       key={`${c.pasta.id}:${c.pasta.atualizadoEm}`}
       {...c}
       parametros={parametros}
-      feriados={feriados}
       parametrosProntos={!carregando && !erro}
       iaDisponivel={dados.iaDisponivel}
       onMarcar={async (id, codigo, marcados) => {
