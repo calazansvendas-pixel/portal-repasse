@@ -10,6 +10,7 @@ import { ETAPAS_26 } from "@/lib/etapas/catalogo";
 import type { DadosKanban } from "@/lib/hooks/useKanban";
 import { useParametros } from "@/lib/hooks/useParametros";
 import { emEspera } from "@/lib/kanban/espera";
+import { datasDosFeriados } from "@/lib/kanban/feriados";
 import { alertasDaPasta, chaveChecklist, distribuir } from "@/lib/kanban/pastas";
 import { cn } from "@/lib/utils/cn";
 import { normalize } from "@/lib/utils/texto";
@@ -59,6 +60,7 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, o
   const [recolhidos, setRecolhidos] = useState<string[]>([]);
   const [verAguardando, setVerAguardando] = useState(false);
 
+  const feriados = datasDosFeriados(dados.feriados);
   const cards = dados.pastas.map((pasta) => ({ pasta, ...distribuir(pasta, dados.regras, dados.empreendimentos) }));
   const nomes = emOrdem(cards.map((c) => c.responsavel || SEM_RESPONSAVEL));
   const pracas = emOrdem(cards.map((c) => c.praca).filter(Boolean));
@@ -74,7 +76,7 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, o
       (!termo || normalize([c.pasta.cliente, c.pasta.empreendimento, c.pasta.unidade, c.pasta.numero, c.pasta.corretor].join(" ")).includes(termo))
   );
   // Atrasadas e com alerta primeiro; depois as que estão há mais tempo na etapa.
-  const peso = (c: (typeof cards)[number]) => alertasDaPasta(c.pasta, parametros).length;
+  const peso = (c: (typeof cards)[number]) => alertasDaPasta(c.pasta, parametros, new Date(), feriados).length;
   const ativas = visiveis.filter((c) => !emEspera(c.pasta));
   const aguardando = visiveis.filter((c) => emEspera(c.pasta)).sort((a, b) => a.pasta.aguardandoPrazoEm!.localeCompare(b.pasta.aguardandoPrazoEm!));
   const blocos = ETAPAS_26.map((etapa) => ({
@@ -87,6 +89,7 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, o
       key={`${c.pasta.id}:${c.pasta.atualizadoEm}`}
       {...c}
       parametros={parametros}
+      feriados={feriados}
       parametrosProntos={!carregando && !erro}
       iaDisponivel={dados.iaDisponivel}
       onMarcar={async (id, codigo, marcados) => {

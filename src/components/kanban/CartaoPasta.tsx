@@ -30,6 +30,10 @@ interface Props {
   praca: string;
   responsavel: string;
   parametros: Parametros;
+
+  /** Datas fora da contagem de dias úteis. */
+
+  feriados: ReadonlySet<string>;
   /** false enquanto os parâmetros não foram lidos do banco: copiar fica bloqueado. */
   parametrosProntos: boolean;
   iaDisponivel: boolean;
@@ -56,7 +60,7 @@ function Recolhivel({ titulo, children }: { titulo: string; children: ReactNode 
   );
 }
 
-export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, parametrosProntos, iaDisponivel, onMarcar, onBaixar, onGerarIA, onCopiar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem }: Props) {
+export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feriados, parametrosProntos, iaDisponivel, onMarcar, onBaixar, onGerarIA, onCopiar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem }: Props) {
   const passos = etapaDoCatalogo(pasta.etapa)?.passos ?? [];
   const modos = modosDaEtapa(pasta.etapa);
   const [marcados, setMarcados] = useState<string[]>(pasta.checklist?.[chaveChecklist(pasta.etapa)] ?? []);
@@ -89,7 +93,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, para
     return !erro;
   }
 
-  const alertas = alertasDaPasta(pasta, parametros);
+  const alertas = alertasDaPasta(pasta, parametros, new Date(), feriados);
   // O que acabou de ser gerado vale mais que o gravado (que chega com o próximo carregamento).
   const ia: Geracao | null =
     gerada ?? (salva ? { mensagem: pasta.mensagemSugeridaIA!, resumo: salva.resumo, orientacao: pasta.orientacaoIA, origem: "ia", meta: salva } : null);

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import type { Regra } from "@/lib/etapas/regras";
 import type { ChecklistDoCard } from "@/lib/kanban/checklist";
+import type { Feriado } from "@/lib/kanban/feriados";
 import type { LoteImportacao, PastaComNotas, ResumoExclusao, Selecionada } from "@/lib/kanban/lotes";
 import type { PastaOperacional } from "@/lib/kanban/pastas";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
@@ -14,6 +15,7 @@ import type { ItemPrevia, ResumoImportacao } from "@/lib/server/pastas";
 export interface DadosKanban {
   pastas: PastaOperacional[];
   regras: Regra[];
+  feriados: Feriado[];
   empreendimentos: { nome: string; praca: string }[];
   iaDisponivel: boolean;
 }

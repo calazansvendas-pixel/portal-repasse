@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
+import { FERIADOS_PADRAO } from "@/lib/kanban/feriados";
+import { lerFeriados } from "@/lib/server/feriados";
 import { listarRegras } from "@/lib/server/etapas";
 import { iaConfigurada } from "@/lib/server/ia";
 import { autorizarKanban, lerPlanilhaEnviada } from "@/lib/server/kanban";
@@ -16,7 +18,16 @@ export async function GET(req: NextRequest) {
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     const db = getAdminDb();
-    const [pastas, regras, empreendimentos] = await Promise.all([listarPastas(db), listarRegras(db), listarEmpreendimentos(db)]);
+    const [pastas, regras, empreendimentos, feriados] = await Promise.all([
+      listarPastas(db),
+      listarRegras(db),
+      listarEmpreendimentos(db),
+      // Sem a lista, a fila abre com os feriados de base.
+      lerFeriados(db).catch((e) => {
+        console.error("[kanban/GET] feriados:", e);
+        return FERIADOS_PADRAO;
+      }),
+    ]);
     return NextResponse.json({
       // Uma falha ao devolver as vencidas não pode impedir a fila de abrir (a tela já as mostra como ativas).
       pastas: await retornarVencidas(db, pastas).catch((e) => {
@@ -24,6 +35,7 @@ export async function GET(req: NextRequest) {
         return pastas;
       }),
       regras,
+      feriados,
       empreendimentos: empreendimentos.map((e) => ({ nome: e.nome, praca: e.praca })),
       iaDisponivel: iaConfigurada(),
     });

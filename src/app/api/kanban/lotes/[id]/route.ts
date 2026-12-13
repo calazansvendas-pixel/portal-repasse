@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { podeApagarCardComNotas } from "@/lib/auth/cargos";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { autorizarKanban } from "@/lib/server/kanban";
 import { conferirExclusao, excluirLote } from "@/lib/server/pastas";
@@ -22,13 +23,17 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }
 }
 
-/** Desfaz uma planilha importada. `excluir`: os cards com nota que o administrador marcou. */
+/** Desfaz uma planilha importada. `excluir`: os cards com nota a apagar, só para Dono ou Administrador. */
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const auth = await autorizarKanban(req, "importar_planilha");
     if (auth instanceof NextResponse) return auth;
     // Sem corpo (ou corpo inválido), nenhum card com nota é apagado.
     const corpo = await req.json().catch(() => null);
+    // Recusa o pedido inteiro, antes de tocar em qualquer card.
+    if (Array.isArray(corpo?.excluir) && corpo.excluir.length && !podeApagarCardComNotas(auth.perfil)) {
+      return NextResponse.json({ erro: "Só Dono ou Administrador podem excluir cards com anotações. Nada foi excluído." }, { status: 403 });
+    }
     const selecionadas = (Array.isArray(corpo?.excluir) ? corpo.excluir : []).filter(
       (s: { id?: unknown; notas?: unknown }) => typeof s?.id === "string" && typeof s?.notas === "number"
     );

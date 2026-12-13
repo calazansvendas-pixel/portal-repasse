@@ -100,10 +100,10 @@ export interface Alerta {
   tom: "alerta" | "critico";
 }
 
-export function alertasDaPasta(p: PastaOperacional, parametros: Parametros = PARAMETROS_PADRAO, agora = new Date()): Alerta[] {
+export function alertasDaPasta(p: PastaOperacional, parametros: Parametros = PARAMETROS_PADRAO, agora = new Date(), feriados?: ReadonlySet<string>): Alerta[] {
   const alertas: Alerta[] = [];
   const etapa = etapaDoCatalogo(p.etapa);
-  const naEtapa = diasUteisEntre(p.etapaDesde, agora);
+  const naEtapa = diasUteisEntre(p.etapaDesde, agora, feriados);
   if (p.etapa === "0.80") alertas.push({ id: "meta080", rotulo: "META: ZERAR 0.80", detalhe: "Virar imediatamente para a etapa correta.", tom: "critico" });
   if (etapa?.slaDias && naEtapa > etapa.slaDias) {
     alertas.push({ id: "sla", rotulo: "SLA vencido", detalhe: `${naEtapa} dias úteis nesta etapa (prazo: ${etapa.slaDias}).`, tom: "critico" });

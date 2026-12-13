@@ -2,8 +2,10 @@
 // importação) escrevem esses campos.
 import { randomUUID } from "node:crypto";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { datasDosFeriados } from "@/lib/kanban/feriados";
 import { emEspera, esperaVencida, prazoDeEspera, type MotivoRetorno, type NotaOperacional } from "@/lib/kanban/espera";
 import { COLECAO_PASTAS, type PastaOperacional } from "@/lib/kanban/pastas";
+import { lerFeriados } from "@/lib/server/feriados";
 import { registrarEventos, type Autor, type EventoPendente } from "@/lib/server/auditoria";
 
 /** Autor dos retornos que ninguém pediu. */
@@ -51,12 +53,13 @@ export async function colocarEmAguardando(
   agora = new Date().toISOString()
 ): Promise<"ok" | "nao_existe" | "ja_aguardando"> {
   const ref = db.collection(COLECAO_PASTAS).doc(id);
+  const feriados = datasDosFeriados(await lerFeriados(db));
   const feito = await db.runTransaction(async (t) => {
     const snap = await t.get(ref);
     if (!snap.exists) return "nao_existe" as const;
     const pasta = { ...(snap.data() as PastaOperacional), id };
     if (emEspera(pasta, new Date(agora))) return "ja_aguardando" as const;
-    const { dias, prazoEm } = prazoDeEspera(pasta.etapa, agora);
+    const { dias, prazoEm } = prazoDeEspera(pasta.etapa, agora, feriados);
     t.update(ref, {
       statusOperacional: "AGUARDANDO",
       aguardandoDesde: agora,

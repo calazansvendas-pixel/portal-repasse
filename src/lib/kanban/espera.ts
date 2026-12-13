@@ -28,9 +28,10 @@ export const ROTULO_RETORNO: Record<MotivoRetorno, string> = {
 /** Prazo, em dias úteis, das etapas que não têm SLA próprio. */
 export const PRAZO_SEM_SLA_DIAS = 5;
 
-export function prazoDeEspera(etapa: string, agora: string): { dias: number; prazoEm: string } {
+/** O prazo é gravado no card: feriado cadastrado depois não o muda. */
+export function prazoDeEspera(etapa: string, agora: string, feriados?: ReadonlySet<string>): { dias: number; prazoEm: string } {
   const dias = etapaDoCatalogo(etapa)?.slaDias || PRAZO_SEM_SLA_DIAS;
-  return { dias, prazoEm: somarDiasUteis(agora, dias) };
+  return { dias, prazoEm: somarDiasUteis(agora, dias, feriados) };
 }
 
 type ComEspera = Pick<PastaOperacional, "statusOperacional" | "aguardandoPrazoEm">;

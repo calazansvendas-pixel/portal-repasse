@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Botao } from "@/components/admin/ui";
 import { Modal } from "@/components/ui/Modal";
+import { podeApagarCardComNotas } from "@/lib/auth/cargos";
+import { useAuth } from "@/lib/auth/AuthContext";
 import { useLotes } from "@/lib/hooks/useKanban";
 import type { LoteImportacao, PastaComNotas } from "@/lib/kanban/lotes";
 import { avisar } from "@/lib/store/avisos";
@@ -14,6 +16,8 @@ const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um :
 /** Planilhas já importadas, com a opção de desfazer cada uma. */
 export function HistoricoImportacoes({ versao, bloqueado, onExcluido }: { versao: number; bloqueado: boolean; onExcluido: () => void }) {
   const { lotes, erro, conferirExclusao, excluir } = useLotes(versao);
+  const { profile } = useAuth();
+  const podeApagar = podeApagarCardComNotas(profile);
   const [alvo, setAlvo] = useState<LoteImportacao | null>(null);
   const [excluindo, setExcluindo] = useState(false);
   /** null enquanto os cards com nota são conferidos. */
@@ -41,7 +45,7 @@ export function HistoricoImportacoes({ versao, bloqueado, onExcluido }: { versao
     if (!alvo || !comNotas) return;
     setExcluindo(true);
     try {
-      const selecionadas = comNotas.filter((p) => marcadas.includes(p.id)).map(({ id, notas }) => ({ id, notas }));
+      const selecionadas = comNotas.filter((p) => podeApagar && marcadas.includes(p.id)).map(({ id, notas }) => ({ id, notas }));
       const { removidas, restauradas, preservadas, retornadas, protegidas } = await excluir(alvo.importId, selecionadas);
       const partes = [
         `Importação excluída: ${plural(removidas, "card removido", "cards removidos")} e ${plural(restauradas, "card restaurado", "cards restaurados")} ao estado anterior.`,
@@ -100,12 +104,12 @@ export function HistoricoImportacoes({ versao, bloqueado, onExcluido }: { versao
               Desfazer <strong className="break-all text-ink-primary dark:text-white">{alvo.nomeArquivo}</strong>, importada em{" "}
               {DATA_HORA.format(new Date(alvo.dataHoraImportacao))}?
             </p>
-            <p>Só os efeitos desta planilha são desfeitos. Cards que vieram de outras importações não são apagados, a menos que você os marque abaixo.</p>
+            <p>Só os efeitos desta planilha são desfeitos. Cards que vieram de outras importações não são apagados{podeApagar && ", a menos que você os marque abaixo"}.</p>
             <ul className="list-disc pl-5">
               <li>Cards que existem apenas por causa dela são removidos, junto com o que foi marcado neles.</li>
               <li>Cards que já existiam voltam à etapa e à observação anteriores, mantendo o checklist e as notas.</li>
               <li>Cards mantidos que estavam em Aguardando voltam para a fila ativa.</li>
-              <li>Cards com anotações só são apagados se você marcar abaixo.</li>
+              <li>{podeApagar ? "Cards com anotações só são apagados se você marcar abaixo." : "Cards com anotações são mantidos."}</li>
               <li>As regras do Painel das 26 Etapas não mudam.</li>
             </ul>
             {erroConferencia ? (
@@ -116,15 +120,18 @@ export function HistoricoImportacoes({ versao, bloqueado, onExcluido }: { versao
               <p className="text-ink-muted">Conferindo cards com anotações…</p>
             ) : comNotas.length > 0 ? (
               <fieldset className="overflow-hidden rounded-md border border-morar-divider dark:border-white/10">
-                <legend className="sr-only">Cards com anotações: marque os que devem ser excluídos definitivamente</legend>
+                <legend className="sr-only">{podeApagar ? "Cards com anotações: marque os que devem ser excluídos definitivamente" : "Cards com anotações que serão mantidos"}</legend>
                 <p className="border-b border-morar-divider bg-morar-panel px-3 py-2 text-xs dark:border-white/10 dark:bg-white/5">
-                  <strong className="text-ink-primary dark:text-white">{plural(comNotas.length, "card com anotações", "cards com anotações")}.</strong> Marque só os que devem ser excluídos
-                  definitivamente, junto com as notas. Os desmarcados são mantidos.
+                  <strong className="text-ink-primary dark:text-white">{plural(comNotas.length, "card com anotações", "cards com anotações")}.</strong>{" "}
+                  {podeApagar
+                    ? "Marque só os que devem ser excluídos definitivamente, junto com as notas. Os desmarcados são mantidos."
+                    : "Serão mantidos protegidos automaticamente, com as notas preservadas; os que vieram de outra planilha voltam à etapa do lote anterior. Só Dono ou Administrador podem excluí-los."}
                 </p>
                 <ul className="divide-y divide-morar-divider dark:divide-white/10">
                   {comNotas.map((p) => (
                     <li key={p.id}>
                       <label className="flex items-start gap-3 px-3 py-2">
+                        {podeApagar && (
                         <input
                           type="checkbox"
                           className="mt-1 h-4 w-4 shrink-0 accent-status-danger"
@@ -132,13 +139,16 @@ export function HistoricoImportacoes({ versao, bloqueado, onExcluido }: { versao
                           checked={marcadas.includes(p.id)}
                           onChange={() => setMarcadas((atual) => (atual.includes(p.id) ? atual.filter((x) => x !== p.id) : [...atual, p.id]))}
                         />
+                        )}
                         <span className="min-w-0 text-xs">
                           <span className="block break-words font-semibold text-ink-primary dark:text-white">{p.cliente}</span>
                           <span className="block">
                             {p.numero ? `Pasta nº ${p.numero}` : "Sem número"} • etapa {p.etapa} • {plural(p.notas, "nota", "notas")}
                           </span>
                           <span className="block text-ink-muted">
-                            {p.etapaRestaurada ? `Existe em outra planilha; se mantida, volta à etapa ${p.etapaRestaurada}.` : "Só existe por causa desta planilha."}
+                            {p.etapaRestaurada
+                              ? `Existe em outra planilha; ${podeApagar ? "se mantida, volta" : "volta"} à etapa ${p.etapaRestaurada}.`
+                              : `Só existe por causa desta planilha.${podeApagar ? "" : " Fica na etapa atual."}`}
                           </span>
                         </span>
                       </label>

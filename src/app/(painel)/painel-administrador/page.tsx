@@ -4,8 +4,9 @@ import { useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { enxergaTodos } from "@/lib/auth/acoesUsuario";
-import { CARGOS, cargosAcumulados, statusDoPerfil, temPermissao, type StatusConta } from "@/lib/auth/cargos";
+import { CARGOS, cargosAcumulados, ehDonoOuAdministrador, statusDoPerfil, temPermissao, type StatusConta } from "@/lib/auth/cargos";
 import { ParametrosComerciais } from "@/components/admin/ParametrosComerciais";
+import { Feriados } from "@/components/admin/Feriados";
 import { CatalogoEmpreendimentos } from "@/components/admin/CatalogoEmpreendimentos";
 import { temMenu } from "@/lib/auth/menus";
 import { Topbar } from "@/components/layout/Topbar";
@@ -164,6 +165,12 @@ export default function PainelAdministradorPage() {
       {podeParametros && (
         <Secao titulo="Parâmetros Financeiros e Comerciais" descricao="Taxas, prazos e faixas comerciais.">
           <ParametrosComerciais autor={profile.nome} />
+        </Secao>
+      )}
+
+      {ehDonoOuAdministrador(profile) && (
+        <Secao titulo="Feriados e Dias Úteis" descricao="Datas que não contam nos prazos, além de sábados e domingos.">
+          <Feriados />
         </Secao>
       )}
 

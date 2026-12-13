@@ -344,7 +344,7 @@ function bancoDaFila() {
       }),
     }),
     getAll: async (...refs) => Promise.all(refs.map((r) => r.get())),
-    runTransaction: async (fn) => fn({ get: (r) => r.get(), update: (r, d) => r.update(d), delete: (r) => r.delete() }),
+    runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, d) => r.set(d), update: (r, d) => r.update(d), delete: (r) => r.delete() }),
     batch: () => {
       const acoes = [];
       return {
@@ -792,6 +792,86 @@ const lote7 = await importarPastas(comIA, [{ ...dois, observacao: "Apresentar ce
 await processarFila(comIA, lote7.pendentesIA, autor, async (p, r, f, reserva) => ({ ...reserva, mensagem: "nova", origem: "ia", documentos: ["Laudo médico"] }));
 await excluirLote(comIA, lote7.importId, autor);
 conferir("excluir a planilha retira os itens que a IA criou por causa dela", !documentosDaPasta(cardIA(dois)).some((d) => d.texto === "Laudo médico"));
+
+// ---------------------------------------------------------------------------- quem apaga card com nota
+// A rota de verdade, com o login e o banco trocados.
+const bancoRota = bancoDaFila();
+let logado;
+const trocar = (nome, exports) => cache.set(path.join(raiz, "src/lib", `${nome}.ts`), { exports });
+trocar("server/kanban", { autorizarKanban: async () => ({ uid: "u", nome: "U", perfil: logado }) });
+trocar("firebase/admin", { getAdminDb: () => bancoRota });
+const { DELETE } = carregar(path.join(raiz, "src/app/api/kanban/lotes/[id]/route.ts"));
+const anotada = { ...base, cliente: "Rota Anotada", etapa: "2.05", observacao: "x", motivo: "", dataEtapa: null };
+const idAnotada = idDaPasta(anotada);
+const apagarPelaRota = async (perfil, excluir) => {
+  logado = perfil;
+  bancoRota.docs.clear();
+  const { importId } = await importarPastas(bancoRota, [anotada], "rota.xlsx", autor, "2026-12-08T12:00:00.000Z");
+  await adicionarNota(bancoRota, idAnotada, "não apagar", autor);
+  const res = await DELETE({ json: async () => (excluir ? { excluir } : null) }, { params: { id: importId } });
+  return { status: res.status, ficou: bancoRota.docs.has(`pastas_operacionais/${idAnotada}`), lote: bancoRota.docs.has(`lotes_importacao/${importId}`) };
+};
+const marcada = [{ id: idAnotada, notas: 1 }];
+const infoReal = console.info;
+console.info = () => {};
+for (const cargo of ["dono", "administrador"]) {
+  const r = await apagarPelaRota({ cargo, role: "gerencia" }, marcada);
+  conferir(`${cargo} apaga o card com nota que marcou`, r.status === 200 && !r.ficou);
+}
+for (const perfil of [{ cargo: "analista_credito", role: "analista" }, { cargo: "assistente_credito", role: "assistente" }, { cargo: "diretor_credito", role: "gerencia" }, { role: "gerencia" }]) {
+  const r = await apagarPelaRota(perfil, marcada);
+  conferir(`${perfil.cargo ?? "sem cargo"} recebe 403 e nada é excluído`, r.status === 403 && r.ficou && r.lote);
+}
+const torta = await apagarPelaRota({ cargo: "analista_credito", role: "analista" }, [{ id: idAnotada }]);
+conferir("pedido de exclusão fora do formato também é recusado", torta.status === 403 && torta.ficou);
+const semMarcar = await apagarPelaRota({ cargo: "analista_credito", role: "analista" });
+conferir("analista desfaz o lote e o card com nota fica", semMarcar.status === 200 && semMarcar.ficou && !semMarcar.lote);
+console.info = infoReal;
+
+// ---------------------------------------------------------------------------- feriados
+{
+const { FERIADOS_PADRAO, datasDosFeriados, lerFeriado } = lib("kanban/feriados");
+const feriados = datasDosFeriados(FERIADOS_PADRAO);
+const em = (d) => `${d}T15:00:00.000Z`;
+const soma = (d, n) => somarDiasUteis(em(d), n, feriados).slice(0, 10);
+const conta = (a, b) => diasUteisEntre(em(a), new Date(em(b)), feriados);
+conferir("lista base: Penha e Sexta-feira Santa de 2026 e 2027, sem data repetida", ["2026-04-03", "2026-04-13", "2027-03-26", "2027-04-05"].every((d) => feriados.has(d)) && feriados.size === FERIADOS_PADRAO.length);
+conferir("feriado isolado é pulado (Tiradentes, terça)", soma("2026-04-20", 1) === "2026-04-22" && conta("2026-04-20", "2026-04-22") === 1);
+conferir("feriado emendado com o fim de semana (Sexta-feira Santa)", soma("2026-04-02", 1) === "2026-04-06" && conta("2026-04-02", "2026-04-06") === 1);
+conferir("virada de mês com feriado (1º de maio)", soma("2026-04-30", 2) === "2026-05-05" && conta("2026-04-30", "2026-05-05") === 2);
+conferir("virada de ano com feriado (1º de janeiro)", soma("2026-12-31", 1) === "2027-01-04" && conta("2026-12-30", "2027-01-05") === 3);
+conferir("SLA não vence no feriado", !alertasDaPasta(card({ etapa: "0.07", etapaDesde: em("2026-04-13") }), PARAMETROS_PADRAO, new Date(em("2026-04-21")), feriados).some((a) => a.id === "sla") && alertasDaPasta(card({ etapa: "0.07", etapaDesde: em("2026-04-13") }), PARAMETROS_PADRAO, new Date(em("2026-04-21"))).some((a) => a.id === "sla"));
+conferir("data impossível ou sem nome é recusada", !lerFeriado({ data: "2026-02-30", nome: "x" }) && !lerFeriado({ data: "2026-03-02", nome: " " }) && lerFeriado({ data: "2026-09-08", nome: " Vitória " }).nome === "Vitória");
+
+const { lerFeriados, adicionarFeriado, removerFeriado } = lib("server/feriados");
+const { etapaDoCatalogo } = lib("etapas/catalogo");
+const bf = bancoDaFila();
+conferir("primeira leitura grava a lista base", (await lerFeriados(bf)).length === FERIADOS_PADRAO.length && bf.docs.has("configuracoes_feriados/lista"));
+await adicionarFeriado(bf, { data: "2026-04-22", nome: "Ponto facultativo" }, "Dono");
+conferir("data repetida não entra duas vezes", (await adicionarFeriado(bf, { data: "2026-04-22", nome: "De novo" }, "Dono")) === null);
+await importarPastas(bf, [{ ...base, cliente: "Espera Feriado", etapa: "0.07", dataEtapa: null }], "f.xlsx", autor, em("2026-04-20"));
+const idFeriado = idDaPasta({ ...base, cliente: "Espera Feriado" });
+await colocarEmAguardando(bf, idFeriado, "", autor, em("2026-04-20"));
+const gravadaEspera = () => bf.docs.get(`pastas_operacionais/${idFeriado}`).aguardandoPrazoEm;
+const prazo = gravadaEspera();
+conferir("o prazo de Aguardando pula feriados do banco", prazo === somarDiasUteis(em("2026-04-20"), etapaDoCatalogo("0.07").slaDias, datasDosFeriados(await lerFeriados(bf))) && prazo !== somarDiasUteis(em("2026-04-20"), etapaDoCatalogo("0.07").slaDias));
+await removerFeriado(bf, "2026-04-22", "Dono");
+conferir("mudar a lista não altera o prazo já gravado", gravadaEspera() === prazo);
+for (const f of await lerFeriados(bf)) await removerFeriado(bf, f.data, "Dono");
+conferir("lista esvaziada não volta sozinha", (await lerFeriados(bf)).length === 0);
+
+// A rota de verdade: só Dono e Administrador.
+trocar("server/autenticar", { autenticar: async () => ({ uid: "u", nome: "U", perfil: logado }) });
+const rotaFeriados = carregar(path.join(raiz, "src/app/api/admin/feriados/route.ts"));
+const pedir = async (metodo, perfil, corpo) => {
+  logado = perfil;
+  return (await rotaFeriados[metodo]({ json: async () => corpo })).status;
+};
+bancoRota.docs.clear();
+const novo = { data: "2026-09-08", nome: "Vitória" };
+conferir("diretor não vê nem altera feriados", (await pedir("GET", { cargo: "diretor_vendas" })) === 403 && (await pedir("POST", { cargo: "diretor_vendas" }, novo)) === 403 && (await pedir("DELETE", { cargo: "analista_credito" }, novo)) === 403 && bancoRota.docs.size === 0);
+conferir("administrador adiciona e remove", (await pedir("POST", { cargo: "administrador" }, novo)) === 200 && (await pedir("POST", { cargo: "dono" }, novo)) === 409 && (await pedir("DELETE", { cargo: "dono" }, novo)) === 200);
+}
 
 console.log(falhas ? `${falhas} FALHA(S) de ${total}` : `TUDO OK (${total} verificações)`);
 process.exit(falhas ? 1 : 0);

@@ -177,6 +177,13 @@ export function temPermissao(
   return ehGestao(perfil) || (perfil.permissoesEfetivas?.[permissao] ?? calcularPermissoes(perfil)[permissao]);
 }
 
+/** O que é só de Dono e Administrador (Gerência e Diretoria não bastam): apagar card com anotações e cuidar dos feriados. */
+export function ehDonoOuAdministrador(p: { cargo?: string | null; email?: string | null } | null | undefined): boolean {
+  return p?.cargo === "dono" || p?.cargo === "administrador" || p?.email?.toLowerCase() === EMAIL_DONO;
+}
+
+export const podeApagarCardComNotas = ehDonoOuAdministrador;
+
 // ------------------------------------------------------------------------------------ hierarquia
 
 /** Posição hierárquica (1 = Dono). Legados valem o nível equivalente; a Gerência antiga, o de Administrador. */
