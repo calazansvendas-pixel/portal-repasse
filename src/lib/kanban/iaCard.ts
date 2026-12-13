@@ -2,12 +2,22 @@
 // Módulo puro: usado pela tela, pelo servidor e pelos testes.
 import { modosDaEtapa } from "@/lib/etapas/mensagens";
 import { exigenciasDaObservacao } from "@/lib/kanban/exigencias";
+import { normalize } from "@/lib/utils/texto";
 
 /** Arquivada, cancelada ou concluída: não há ação da equipe nem cobrança. */
 export const ETAPAS_ENCERRADAS = ["0.15", "3.99", "9.09"];
 
 /** Depois de tantas falhas, o card só volta à IA numa próxima importação. */
 export const TENTATIVAS_IA = 3;
+
+/** "Ação a seguir" cabe em poucas linhas. */
+export const LINHAS_DA_ACAO = 3;
+
+// Frases que servem para qualquer card e, por isso, não dizem nada sobre este.
+const FRASE_GENERICA =
+  /cobrar (do |ao |o )?(corretor )?(os |dos )?documentos (pendentes|listados)|acompanhar o (envio|retorno)\b.*conferencia|concluir a conferencia inicial|orientar.*\bvirar a pasta|virar a pasta.*\bapos (a )?(inclusao|insercao|anexacao|envio) dos? (arquivos?|documentos?)/;
+
+export const fraseGenerica = (frase: string) => FRASE_GENERICA.test(normalize(frase));
 
 export interface IaMeta {
   /** Conteúdo da planilha (etapa, observação e motivo) a que o texto responde. */

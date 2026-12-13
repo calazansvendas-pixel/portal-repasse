@@ -3,7 +3,7 @@
 import { etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa } from "@/lib/etapas/catalogo";
 import { mensagensSugeridas, modosDaEtapa, type Mensagens } from "@/lib/etapas/mensagens";
 import { LIMITE_TEXTO, type DadosRegra, type Regra } from "@/lib/etapas/regras";
-import { situacaoDaEntrada } from "@/lib/kanban/iaCard";
+import { LINHAS_DA_ACAO, fraseGenerica, situacaoDaEntrada } from "@/lib/kanban/iaCard";
 import { checklistDoCard, type ChecklistDoCard } from "@/lib/kanban/checklist";
 import { dataHoraCurta, type PastaOperacional } from "@/lib/kanban/pastas";
 import { aplicarLigacao } from "@/lib/services/taskRouter";
@@ -49,7 +49,7 @@ Regras obrigatórias:
 9. MOMENTO ATUAL (obrigatória): parta sempre de "regraDaEtapa" (a regra do gestor), mas adapte a "orientacao" e a mensagem ao que está acontecendo agora com o cliente, segundo "situacaoDaEntrada", "historico", "anotacoesInternas", "observacaoDaPlanilha" e "motivoDaPlanilha". Se "situacaoDaEntrada.tipo" for diferente de "entrada_nova" (a pasta voltou, avançou ou já está em andamento), NÃO repita o roteiro de primeira entrada (conferência inicial, apresentação do cadastro, lista genérica de boas-vindas), mesmo que "regraDaEtapa" ou "mensagemBase" o tragam: trate só o motivo atual do retorno ou da pendência. Havendo informações conflitantes, vale a mais recente. Se os dados não dizem o motivo do retorno, não invente um: peça à colaboradora, em "orientacao", que confira. A regra negativa absoluta continua valendo.
 
 Responda em JSON: {"abertura": string, "topicos": [{"id": string, "texto": string}], "fechamento": string, "orientacao": string[], "resumo": string[], "documentos": string[], "jaAnexados": string[]}
-- "orientacao": de 1 a 4 frases curtas para a colaboradora (não para o corretor): o que conferir ou executar neste card agora, conforme "regraDaEtapa" e a observação. Sem repetir a lista de documentos.
+- "orientacao": a "Ação a seguir" da colaboradora (não do corretor): de 1 a 3 instruções operacionais, cada uma com uma linha curta (até 15 palavras), começando por verbo. Diga o que fazer AGORA nesta pasta, partindo de "regraDaEtapa" e do que de fato falta ou voltou ("situacaoDaEntrada", "historico", observação, motivo e anotações): cite o documento, o problema, o prazo ou o sistema pelo nome. PROIBIDO preencher com frases que servem para qualquer pasta, como "Cobrar do corretor os documentos pendentes listados", "Acompanhar o envio para concluir a conferência inicial" ou "Orientar a virar a pasta para 0.99 após a inclusão dos arquivos". Sem saudação, sem explicar a etapa, sem repetir a lista inteira de documentos. Se não há nada específico a dizer, devolva [].
 - "resumo": em ordem cronológica, o que aconteceu com a pasta, uma frase por item.
 - "documentos": só documentos ou exigências que a observação ou o motivo da planilha pedem deste cliente e que não estão em "documentos.pendentes" nem em "documentos.concluidos", com nome curto (ex.: "DARF", "Carta de Concessão"). Registro interno, anexo já enviado, resumo de valores e pergunta interna não são exigência. Cada um também aparece em "topicos", sem "id", usando esse mesmo nome. Vazio se não houver.`;
 
@@ -102,6 +102,32 @@ function montar(
   // Sobrou no máximo o cumprimento: entra a abertura padrão.
   if (abertura.length < 12) abertura = entradaNova ? `Olá! Conferimos o cadastro de ${cliente} no Portal de Repasse.` : `Olá! Sobre ${cliente}, segue o que precisamos agora.`;
   return [abertura, lista.map((t) => `• ${t}`).join("\n"), fechamento].filter(Boolean).join("\n\n");
+}
+
+/** Sem o detalhe entre parênteses, para caber numa linha. */
+const nomeCurto = (nome: string) => nome.replace(/\s*\([^)]*\)/g, "").trim();
+
+/** O bloco "Ação a seguir" do card: no máximo três linhas, sobre esta pasta. */
+function acaoDoCard(
+  sugeridas: string[],
+  card: { anexados: string[]; arquivos: string[]; pendentes: string[]; soOMotivoAtual: boolean }
+): string[] {
+  const { anexados, arquivos, pendentes, soOMotivoAtual } = card;
+  const linhas: string[] = [];
+  if (anexados.length) {
+    // O nome do arquivo só vale quando há um para cada item; senão, o nome do item.
+    const nomes = arquivos.length === anexados.length ? arquivos : anexados.map(nomeCurto);
+    linhas.push(`Conferir ${nomes.join("; ")} no Portal e marcar no checklist${pendentes.length ? " antes de cobrar o restante" : ""}.`);
+  }
+  const aviso = soOMotivoAtual && pendentes.length ? `A mensagem trata só do motivo atual: confira ${pendentes.length} item(ns) sem marcação.` : "";
+  // Com anexo a conferir, essa é a ação: o que a IA acrescentaria fica para depois da conferência.
+  if (!anexados.length) linhas.push(...sugeridas.filter((f) => !fraseGenerica(f)));
+  if (!linhas.length && !soOMotivoAtual && pendentes.length) {
+    const resto = pendentes.length > 3 ? ` e mais ${pendentes.length - 3}` : "";
+    linhas.push(`Cobrar: ${pendentes.slice(0, 3).map(nomeCurto).join("; ")}${resto}.`);
+  }
+  // O aviso fecha o bloco e tem lugar garantido.
+  return aviso ? [...linhas.slice(0, LINHAS_DA_ACAO - 1), aviso] : linhas.slice(0, LINHAS_DA_ACAO);
 }
 
 /** null = a IA está ocupada (limite ou sobrecarga). Qualquer outra falha é lançada. */
@@ -188,14 +214,14 @@ export async function gerarComIA(
     const anexados = documentosPendentes.filter((d) => marcados.includes(d.id) || (fichaAnexada && d.nome.startsWith("Ficha da Morar")));
     const mensagem = aplicarLigacao(montar(saida, documentosPendentes, documentos, pasta.cliente, new Set(anexados.map((d) => d.id)), situacao.tipo === "entrada_nova", soOMotivoAtual), falouPorTelefone);
     const resumo = listaDeTextos(saida.resumo, 30, 400);
-    const conferir = anexados.length
-      ? [`Fora da mensagem por constar como anexado: ${anexados.map((d) => d.nome).join("; ")}. Confira no Portal e marque no checklist.`]
-      : [];
-    const semMarcar = documentosPendentes.length - anexados.length;
-    if (soOMotivoAtual && semMarcar) {
-      conferir.push(`A mensagem trata só do motivo atual. Há ${semMarcar} item(ns) do checklist sem marcação: confira antes de enviar.`);
-    }
-    return { mensagem, resumo: resumo.length ? resumo : reserva.resumo, origem: "ia", documentos, orientacao: [...conferir, ...listaDeTextos(saida.orientacao, 4, 240)].slice(0, 4) };
+    const arquivos = [...new Set(registros.flatMap((t) => (t ?? "").match(/[^\s:;,()]+\.(?:pdf|jpe?g|png|docx?)\b/gi) ?? []))];
+    const orientacao = acaoDoCard(listaDeTextos(saida.orientacao, 4, 160), {
+      anexados: anexados.map((d) => d.nome),
+      arquivos,
+      pendentes: documentosPendentes.filter((d) => !anexados.includes(d)).map((d) => d.nome),
+      soOMotivoAtual,
+    });
+    return { mensagem, resumo: resumo.length ? resumo : reserva.resumo, origem: "ia", documentos, orientacao };
   } catch (erro) {
     console.error("[ia] usando as regras:", erro instanceof Error ? erro.message : erro);
     return { ...reserva, origem: "regras" };

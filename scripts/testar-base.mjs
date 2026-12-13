@@ -655,7 +655,14 @@ responder({
 });
 const soFalta = await gerarComIA(comAnexo, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] }, { checklist: semAnexo });
 conferir("frase sobre o que já consta não chega ao corretor", !/já consta|anexou|[Rr]ecebemos|alteração de dados/.test(soFalta.mensagem) && soFalta.mensagem.startsWith("Conferimos a pasta") === false && soFalta.mensagem.includes("Conferimos a pasta no Portal.") && soFalta.mensagem.endsWith("virar a pasta para 0.99?"));
-conferir("item já anexado sai da lista e vira conferência interna", !soFalta.mensagem.includes("Ficha da Morar") && soFalta.mensagem.includes("• Documento de identificação com foto") && soFalta.orientacao[0].includes("Ficha da Morar"));
+conferir("item já anexado sai da lista e vira conferência interna", !soFalta.mensagem.includes("Ficha da Morar") && soFalta.mensagem.includes("• Documento de identificação com foto") && soFalta.orientacao[0].includes("FICHACADASTRAL.pdf"));
+conferir("com anexo a conferir, a ação é uma linha só e enxuta", soFalta.orientacao.join() === "Conferir FICHACADASTRAL.pdf no Portal e marcar no checklist antes de cobrar o restante.");
+responder({ abertura: "Olá! Conferimos o cadastro.", topicos: [], fechamento: "Consegue enviar?", orientacao: ["Cobrar do corretor os documentos pendentes listados.", "Acompanhar o envio para concluir a conferência inicial.", "Orientar a virar a pasta para 0.99 após a inclusão dos arquivos."] });
+const cliche = await gerarComIA({ ...comAnexo, observacao: "Segue para conferência" }, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] }, { checklist: semAnexo });
+conferir("frases de preenchimento saem e fica o que falta no card", cliche.orientacao.join() === "Cobrar: Ficha da Morar; Documento de Identificação.");
+responder({ abertura: "Olá! Conferimos o cadastro.", topicos: [], fechamento: "Consegue enviar?", orientacao: ["Conferir a DARF.", "Ligar ao banco.", "Atualizar o sinal.", "Registrar nota."] });
+const longa = await gerarComIA({ ...comAnexo, observacao: "Segue para conferência" }, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] }, { checklist: semAnexo });
+conferir("ação específica fica, em no máximo três linhas", longa.orientacao.join("|") === "Conferir a DARF.|Ligar ao banco.|Atualizar o sinal.");
 const iaSemAnexo = await gerarComIA({ ...comAnexo, observacao: "Segue para conferência" }, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] }, { checklist: semAnexo });
 conferir("sem anexo registrado, a IA não tira pendente da lista", iaSemAnexo.mensagem.includes("• Ficha da Morar"));
 responder({ abertura: "Olá! Conferimos o cadastro.", topicos: [{ id: "D1", texto: "Ficha da Morar" }], fechamento: "Consegue enviar?" });
@@ -727,6 +734,7 @@ conferir("o card principal não pode ser excluído", (await removerExcecao(banco
 {
 const { acaoASeguir, estadoDaMensagem } = lib("kanban/pastas");
 conferir("com texto da IA, mostra o texto", acaoASeguir(["Conferir a DARF."], 3)[0] === "Conferir a DARF.");
+conferir("texto antigo gravado no card perde as frases genéricas", acaoASeguir(["Cobrar do corretor os documentos pendentes listados.", "Conferir a DARF."], 2).join() === "Conferir a DARF.");
 conferir("sem texto da IA, o bloco nunca fica vazio", acaoASeguir(undefined, 0).length === 1 && acaoASeguir([], 1)[0].includes("o item pendente") && acaoASeguir([], 3)[0].includes("os 3 itens"));
 const p = { etapa: "0.01", observacao: "x", historicoImportacoes: [] };
 const e = { documentos: ["a"], passos: [], modo: "padrao", falouPorTelefone: false };

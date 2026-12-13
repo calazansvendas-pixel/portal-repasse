@@ -6,7 +6,7 @@ import type { Regra } from "@/lib/etapas/regras";
 import { diasUteisEntre } from "@/lib/kanban/diasUteis";
 import { documentosDaPasta, type ItemEspecifico } from "@/lib/kanban/documentos";
 import { exigenciasDaObservacao } from "@/lib/kanban/exigencias";
-import { ETAPAS_ENCERRADAS, estadoDoPrompt, situacaoDaEntrada, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
+import { ETAPAS_ENCERRADAS, LINHAS_DA_ACAO, estadoDoPrompt, fraseGenerica, situacaoDaEntrada, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
 import type { EstadoPasta } from "@/lib/kanban/lotes";
 import type { MotivoRetorno, NotaOperacional, StatusOperacional } from "@/lib/kanban/espera";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
@@ -136,7 +136,9 @@ const pediuOutraEquipe = (p: Pick<LinhaImportada, "observacao" | "motivo">) => n
 
 /** O bloco "Ação a seguir": o que a IA preparou para o card ou, sem isso, o próximo passo. */
 export function acaoASeguir(orientacao: string[] | undefined, pendentes: number): string[] {
-  if (orientacao?.length) return orientacao;
+  // Textos gravados antes do formato curto também passam pelo filtro.
+  const uteis = (orientacao ?? []).filter((f) => !fraseGenerica(f)).slice(0, LINHAS_DA_ACAO);
+  if (uteis.length) return uteis;
   if (!pendentes) return ["Confira os dados da pasta e envie a mensagem ao corretor."];
   return [`Resolva ${pendentes === 1 ? "o item pendente" : `os ${pendentes} itens pendentes`} do checklist e envie a mensagem ao corretor.`];
 }

@@ -8,7 +8,7 @@ import { modosDaEtapa } from "@/lib/etapas/mensagens";
 import type { Regra } from "@/lib/etapas/regras";
 import type { ChecklistDoCard } from "@/lib/kanban/checklist";
 import { documentosDaPasta } from "@/lib/kanban/documentos";
-import { hashConteudo, modoAutomatico } from "@/lib/kanban/iaCard";
+import { fraseGenerica, hashConteudo, modoAutomatico } from "@/lib/kanban/iaCard";
 import { ROTULO_RETORNO, emEspera, esperaVencida, prazoDeEspera } from "@/lib/kanban/espera";
 import {
   acaoASeguir,
@@ -142,7 +142,9 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
     }
   }
 
-  async function gerar(forcar: boolean) {
+  async function gerar(pedirNova: boolean) {
+    // Ação no formato antigo: o clique refaz o texto, em vez de devolver o que está gravado.
+    const forcar = pedirNova || !!ia?.orientacao?.some(fraseGenerica);
     // Nada mudou: a mensagem em tela já é a resposta, e outra chamada só se a pessoa pedir.
     if (!forcar && semMudanca) return setPerguntar(true);
     setPerguntar(false);
