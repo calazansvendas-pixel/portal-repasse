@@ -105,7 +105,7 @@ conferir("parâmetro válido é respeitado", lerParametros({ taxaAssinaturaMCMV:
 
 // ---------------------------------------------------------------------------- 26 etapas
 const { ETAPAS_26 } = lib("etapas/catalogo");
-const { regraPadrao, montarPainel, idDaRegra, lerDadosRegra, resumirMudancas } = lib("etapas/regras");
+const { regraPadrao, montarPainel, lerDadosRegra, resumirMudancas } = lib("etapas/regras");
 const { rotearPasta, montarMensagem, aplicarLigacao } = lib("services/taskRouter");
 
 conferir("26 etapas, sem código repetido", ETAPAS_26.length === 26 && new Set(ETAPAS_26.map((e) => e.codigo)).size === 26);
@@ -115,16 +115,16 @@ conferir("3.07 tem os dois modos", Object.keys(regraPadrao("3.07").mensagens).jo
 conferir("desistência: com crédito arquiva, sem crédito cancela", regraPadrao("2.05").seNaoContinuar === "0.15" && regraPadrao("0.07").seNaoContinuar === "3.99");
 conferir("nenhuma sugestão fala em ligação", ETAPAS_26.every((e) => Object.values(regraPadrao(e.codigo).mensagens).every((m) => !/telefone|ligação|conversamos|nossa conversa/i.test(m))));
 
-const regra = (praca, produto, nome) => ({ ...regraPadrao("2.05"), id: idDaRegra("2.05", praca, produto), praca, produto, colaboradorNome: nome });
+const regra = (praca, produto, nome) => ({ ...regraPadrao("2.05"), id: praca || produto ? `2.05__${nome}` : "2.05", praca, produto, colaboradorNome: nome });
 const regras = [regra("", "", "Geral"), regra("Serra", "", "Praça"), regra("", "Morada Vitória", "Produto")];
 const quem = (pasta, catalogo) => {
   const r = rotearPasta(regras, { etapa: "2.05 - Crédito Aprovado", ...pasta }, catalogo);
   return `${r.prioridade}:${r.regra.colaboradorNome}`;
 };
-conferir("prioridade 1: produto vence a praça", quem({ produto: "MORADA DE VITÓRIA", praca: "Serra" }) === "1:Produto");
-conferir("prioridade 2: praça", quem({ produto: "Outro", praca: "Serra" }) === "2:Praça");
+conferir("card de praça vence o de produto", quem({ produto: "MORADA DE VITÓRIA", praca: "Serra" }) === "2:Praça");
+conferir("card só de produto vale fora daquela praça", quem({ produto: "MORADA DE VITÓRIA", praca: "Vila Velha" }) === "3:Produto");
 conferir("praça vem do catálogo de empreendimentos", quem({ produto: "Colibris" }, [{ nome: "Colibris", praca: "Serra" }]) === "2:Praça");
-conferir("prioridade 3: regra geral", quem({ produto: "Outro", praca: "Vila Velha" }) === "3:Geral");
+conferir("sem card específico, vale a regra geral", quem({ produto: "Outro", praca: "Vila Velha" }) === "4:Geral");
 conferir("sem nada salvo, vale a sugestão", rotearPasta([], { etapa: "0.99" }).regra.cargo === "analista");
 conferir("etapa fora das 26 não é roteada", rotearPasta(regras, { etapa: "7.77" }) === null);
 conferir("card salvo substitui a sugestão sem duplicar", montarPainel(regras).length === 28);
@@ -174,10 +174,13 @@ function bancoFalso() {
   const ref = (id) => ({ id, collection: () => ({ doc: () => ({ id: `${id}/historico` }) }) });
   return {
     docs,
-    collection: () => ({ doc: ref }),
+    collection: () => ({ doc: ref, where: (campo, _op, valor) => ({ campo, valor }) }),
     runTransaction: (fn) =>
       fn({
-        get: async (r) => ({ exists: docs.has(r.id), data: () => docs.get(r.id) }),
+        get: async (r) =>
+          r.campo
+            ? { docs: [...docs].filter(([, d]) => d[r.campo] === r.valor).map(([id, d]) => ({ id, data: () => d })) }
+            : { exists: docs.has(r.id), data: () => docs.get(r.id) },
         set: (r, dados, op) => docs.set(r.id, op?.merge ? { ...docs.get(r.id), ...dados } : dados),
         create: () => {},
       }),
@@ -196,13 +199,14 @@ await new Promise((r) => setTimeout(r, 5));
 const segunda = await salvar(primeira.ultimaAlteracao.em, { acao: "novo" });
 conferir("versão atual grava", !segunda.erro && banco.docs.get("2.05").acao === "novo");
 conferir("versão antiga volta a dar conflito", (await salvar(primeira.ultimaAlteracao.em)).conflito === true);
-const excecao = await salvar(primeira.ultimaAlteracao.em, { praca: "Serra" });
-conferir("criar exceção não depende da versão da regra geral", !excecao.erro);
-banco.docs.set(excecao.id, { ...banco.docs.get(excecao.id), removida: true });
+const extra = await salvar(null, { praca: "Serra" }, "2.05__serra");
+conferir("criar card não depende da versão do principal", !extra.erro && extra.ultimaAlteracao.resumo.startsWith("Card criado."));
+banco.docs.set(extra.id, { ...banco.docs.get(extra.id), removida: true });
 conferir(
-  "exceção removida por outra pessoa não renasce",
-  (await salvar(excecao.ultimaAlteracao.em, { praca: "Serra" }, excecao.id)).conflito === true
+  "card excluído por outra pessoa não renasce",
+  (await salvar(extra.ultimaAlteracao.em, { praca: "Serra" }, extra.id)).conflito === true
 );
+conferir("card de outra etapa é recusado", (await salvar(null, {}, "0.01__x")).status === 400);
 
 // ---------------------------------------------------------------------------- praça do assistente
 const { PRACAS_OFICIAIS } = lib("pracas");
@@ -665,6 +669,60 @@ console.error = erroReal;
 delete process.env.GEMINI_API_KEY;
 globalThis.fetch = fetchReal;
 
+// ---------------------------------------------------------------------------- restaurar o último salvo
+{
+const { restaurarSalvo, montarPainel, lerDadosRegra: lerDadosDaRegra } = lib("etapas/regras");
+const { salvarRegra } = lib("server/etapas");
+const banco = bancoFalso();
+const noPainel = async () => montarPainel([...banco.docs].map(([id, d]) => ({ ...d, id }))).find((r) => r.id === "1.17");
+const nunca = await noPainel();
+const editado = { ...nunca, acao: "rascunho", mensagens: { padrao: "rascunho" }, sugestaoIA: "• gerada" };
+const doCatalogo = restaurarSalvo(editado, nunca);
+conferir("nunca salva: restaura o texto do catálogo", doCatalogo.acao === regraPadrao("1.17").acao && doCatalogo.mensagens.padrao === regraPadrao("1.17").mensagens.padrao && !doCatalogo.sugestaoIA);
+
+const dados = lerDadosDaRegra({ ...nunca, acao: "Regra oficial", mensagens: { padrao: "Mensagem oficial" } });
+await salvarRegra(banco, dados, "1.17", null, autor);
+const salvo = await noPainel();
+const depois = restaurarSalvo({ ...salvo, acao: "outra", mensagens: { padrao: "outra" }, sugestaoIA: "• não quis", cargo: "analista" }, salvo);
+conferir("salva: restaura o que o gestor salvou, não o de fábrica", depois.acao === "Regra oficial" && depois.mensagens.padrao === "Mensagem oficial" && depois.sugestaoIA === "");
+conferir("restaurar não mexe nos seletores nem na cópia salva", depois.cargo === "analista" && depois.mensagens !== salvo.mensagens);
+await salvarRegra(banco, { ...dados, acao: "Regra nova" }, "1.17", salvo.ultimaAlteracao.em, autor);
+conferir("cada salvamento vira o novo padrão", restaurarSalvo(editado, await noPainel()).acao === "Regra nova");
+}
+
+// ---------------------------------------------------------------------------- vários cards na mesma etapa
+{
+const { novoCard, rotuloDoCard, montarPainel } = lib("etapas/regras");
+const { salvarRegra, removerExcecao } = lib("server/etapas");
+const { distribuir } = lib("kanban/pastas");
+const banco = bancoFalso();
+const salvos = () => [...banco.docs].filter(([, d]) => !d.removida).map(([id, d]) => ({ ...d, id }));
+const base = regraPadrao("0.01");
+const serra = { ...base, praca: "Serra", colaboradorNome: "Eliane Souza" };
+const vilaVelha = { ...novoCard(base), praca: "Vila Velha", colaboradorNome: "Catharina Lima", acao: "Regra de Vila Velha", mensagens: { padrao: "Mensagem de Vila Velha" } };
+conferir("card novo herda os textos e nasce sem praça, produto e pessoa", novoCard(serra).acao === serra.acao && !novoCard(serra).praca && !novoCard(serra).colaboradorNome && novoCard(serra).id.startsWith("0.01__"));
+conferir("ids de cards novos não se repetem", novoCard(base).id !== novoCard(base).id);
+conferir("card novo sem recorte é recusado como duplicado", (await salvarRegra(banco, novoCard(base), "0.01__igual", null, autor)).status === 409);
+conferir("o principal pode virar Serra · Eliane", !(await salvarRegra(banco, serra, "0.01", null, autor)).erro);
+conferir("segundo card da mesma etapa é criado", !(await salvarRegra(banco, vilaVelha, vilaVelha.id, null, autor)).erro && salvos().length === 2);
+const repetido = await salvarRegra(banco, { ...vilaVelha, praca: "SERRA" }, "0.01__outro", null, autor);
+conferir("mesma praça e produto na etapa não grava", repetido.status === 409 && repetido.erro.includes("Já existe um card") && salvos().length === 2);
+const doPainel = montarPainel(salvos()).filter((r) => r.codigo === "0.01");
+conferir("painel lista o principal primeiro e os demais", doPainel.length === 2 && doPainel[0].id === "0.01");
+conferir("etiquetas diferenciam os cards", doPainel.map(rotuloDoCard).join(" | ") === "Serra · Eliane | Vila Velha · Catharina" && rotuloDoCard(base) === "Regra Geral");
+const quem = (empreendimento, praca) => distribuir({ etapa: "0.01", empreendimento, praca }, salvos(), []);
+conferir("pasta da Serra vai para a Eliane", quem("Vista dos Colibris", "").responsavel === "Eliane");
+conferir("pasta de Vila Velha usa o card dela, com texto próprio", quem("Vista Araçás", "").responsavel === "Catharina" && quem("Vista Araçás", "").regra.mensagens.padrao === "Mensagem de Vila Velha");
+conferir("sem card geral, outra praça cai no catálogo", quem("Morada Vitória", "").regra.acao === base.acao && quem("Morada Vitória", "").responsavel === "Catharina");
+const exato = { ...novoCard(base), praca: "Serra", produto: "Vista dos Colibris", colaboradorNome: "Paula" };
+await salvarRegra(banco, exato, exato.id, null, autor);
+conferir("praça e produto vence só praça", quem("Vista dos Colibris", "").responsavel === "Paula" && quem("Vista Tropical", "").responsavel === "Eliane");
+const geral = { ...novoCard(base), colaboradorNome: "Geraldo" };
+conferir("com o principal recortado, um card Todas/Todos pode ser criado", !(await salvarRegra(banco, geral, geral.id, null, autor)).erro);
+conferir("o card Todas/Todos é o fallback", quem("Morada Vitória", "").responsavel === "Geraldo");
+conferir("o card principal não pode ser excluído", (await removerExcecao(banco, "0.01", autor)).status === 400);
+}
+
 // ---------------------------------------------------------------------------- dias úteis
 const { somarDiasUteis, diasUteisEntre } = lib("kanban/diasUteis");
 conferir("sexta + 1 dia útil = segunda, na mesma hora", somarDiasUteis("2026-12-11T13:00:00.000Z", 1) === "2026-12-14T13:00:00.000Z");
@@ -827,6 +885,68 @@ conferir("pedido de exclusão fora do formato também é recusado", torta.status
 const semMarcar = await apagarPelaRota({ cargo: "analista_credito", role: "analista" });
 conferir("analista desfaz o lote e o card com nota fica", semMarcar.status === 200 && semMarcar.ficou && !semMarcar.lote);
 console.info = infoReal;
+
+// ---------------------------------------------------------------------------- regra do gestor e momento do cliente
+{
+const { situacaoDaEntrada } = lib("kanban/iaCard");
+const { lerDadosRegra } = lib("etapas/regras");
+const { sugerirRegra } = lib("server/ia");
+const h = (dia, etapa, observacao = "") => ({ dataHora: `2026-12-0${dia}T12:00:00.000Z`, nomeArquivo: "x", etapa, observacao });
+const sit = (etapa, hist, notas) => situacaoDaEntrada({ etapa, historicoImportacoes: hist, notasOperacionais: notas }).tipo;
+conferir("primeira vez é entrada nova, mesmo reimportada igual", sit("0.01", [h(1, "0.01")]) === "entrada_nova" && sit("0.01", [h(1, "0.01"), h(2, "0.01")]) === "entrada_nova");
+conferir("observação nova ou nota: já em andamento", sit("0.01", [h(1, "0.01"), h(2, "0.01", "Falta RG")]) === "em_andamento" && sit("0.01", [h(1, "0.01")], [{}]) === "em_andamento");
+conferir("voltar a uma etapa ou a uma anterior é retorno", sit("1.17", [h(1, "1.17"), h(2, "0.99"), h(3, "1.17")]) === "retornou" && sit("1.17", [h(1, "3.07"), h(2, "1.17")]) === "retornou" && sit("0.99", [h(1, "0.01"), h(2, "0.99")]) === "avancou");
+
+const antiga = { codigo: "1.17", cargo: "analista", acao: "Cobrar", mensagens: { padrao: "Olá!" } };
+conferir("regra antiga, sem o campo, continua válida", lerDadosRegra(antiga).acao === "Cobrar" && lerDadosRegra(antiga).sugestaoIA === "" && lerDadosRegra({ ...antiga, sugestaoIA: " • x " }).sugestaoIA === "• x");
+
+const fetchAntes = globalThis.fetch;
+const erroAntes = console.error;
+let corpo;
+const devolver = (saida, status = 200) => (globalThis.fetch = async (_u, o) => {
+  corpo = JSON.parse(o.body);
+  return { ok: status === 200, status, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(saida) }] } }] }) };
+});
+const pedido = { codigo: "3.07", cargo: "analista", acao: "Conferir o lançamento. CPF 123.456.789-09", proximaEtapa: "3.90", seNaoContinuar: "" };
+delete process.env.GEMINI_API_KEY;
+conferir("sem chave, não sugere", (await sugerirRegra(pedido)).status === 503);
+process.env.GEMINI_API_KEY = "chave-de-teste";
+console.error = () => {};
+devolver({ orientacao: ["Conferir o lançamento."], mensagens: { lancamento: "Olá! {cliente} em análise.", ajuste: "Olá! Ajuste em {cliente}." } });
+const boa = await sugerirRegra(pedido);
+const envio = JSON.parse(corpo.contents[0].parts[0].text);
+conferir("sugestão sai da regra do gestor, com os dois modos da 3.07", boa.sugestaoIA === "• Conferir o lançamento." && boa.mensagens.ajuste === "Olá! Ajuste em {cliente}." && envio.regraDoGestor.startsWith("Conferir o lançamento") && envio.proximaEtapa.startsWith("3.90") && !envio.regraDoGestor.includes("123.456"));
+devolver({ orientacao: ["x"], mensagens: { lancamento: "Olá! {telefone}", ajuste: "Olá!" } });
+conferir("modelo com campo desconhecido é recusado", (await sugerirRegra(pedido)).status === 502);
+devolver({}, 429);
+conferir("IA ocupada avisa para tentar depois", (await sugerirRegra(pedido)).status === 429);
+
+devolver({ abertura: "Olá! x", topicos: [{ id: "D1", texto: "DARF" }], fechamento: "Consegue enviar?" });
+const voltou = card({ etapa: "1.17", observacao: "Apresentar DARF", motivo: "", historicoImportacoes: [h(1, "1.17"), h(2, "0.99"), h(3, "1.17", "Apresentar DARF")] });
+const msg = await gerarComIA(voltou, { ...regraPadrao("1.17"), acao: "Regra escrita pelo gestor" }, false, { mensagem: "reserva", resumo: [] });
+const dados = JSON.parse(corpo.contents[0].parts[0].text);
+conferir("o card envia regra do gestor, histórico e que a pasta voltou", dados.regraDaEtapa === "Regra escrita pelo gestor" && dados.situacaoDaEntrada.tipo === "retornou" && dados.situacaoDaEntrada.trajetoria.length === 3 && dados.historico.length === 3 && corpo.systemInstruction.parts[0].text.includes("MOMENTO ATUAL"));
+conferir("retorno não usa a abertura de primeira entrada", msg.origem === "ia" && !msg.mensagem.includes("Conferimos o cadastro"));
+const tres = { checklist: { documentos: { pendentes: ["DARF", "Extrato de FGTS", "Carteira de Trabalho"], concluidos: [] }, passos: { pendentes: [], concluidos: [] } } };
+const focada = await gerarComIA(voltou, regraPadrao("1.17"), false, { mensagem: "reserva", resumo: [] }, tres);
+conferir("no retorno com motivo, o resto do checklist não é cobrado de novo", focada.mensagem.includes("• DARF") && !focada.mensagem.includes("FGTS") && !focada.mensagem.includes("Carteira") && focada.orientacao.some((o) => o.includes("sem marcação")));
+const semMotivo = await gerarComIA({ ...voltou, observacao: "" }, regraPadrao("1.17"), false, { mensagem: "reserva", resumo: [] }, tres);
+conferir("retorno sem motivo registrado mantém o checklist", semMotivo.mensagem.includes("Extrato de FGTS") && semMotivo.mensagem.includes("Carteira de Trabalho"));
+console.error = erroAntes;
+globalThis.fetch = fetchAntes;
+delete process.env.GEMINI_API_KEY;
+
+const volta = bancoDaFila();
+const linha = { ...base, cliente: "Vai e Volta", etapa: "1.17", observacao: "Apresentar DARF", motivo: "", dataEtapa: null };
+const lido = () => volta.docs.get(`pastas_operacionais/${idDaPasta(linha)}`);
+await importarPastas(volta, [linha], "v1.xlsx", autor, "2026-12-01T12:00:00.000Z");
+await processarFila(volta, [idDaPasta(linha)], autor, async (p, rg, f, reserva) => ({ ...reserva, mensagem: "antiga", origem: "ia" }));
+await importarPastas(volta, [{ ...linha, etapa: "3.99" }], "v2.xlsx", autor, "2026-12-02T12:00:00.000Z");
+const v3 = await importarPastas(volta, [linha], "v3.xlsx", autor, "2026-12-03T12:00:00.000Z");
+let chamou = 0;
+await processarFila(volta, v3.pendentesIA, autor, async (p, rg, f, reserva) => (chamou++, { ...reserva, mensagem: "nova", origem: "ia" }));
+conferir("voltar com o mesmo texto gera de novo, sem a mensagem antiga", v3.pendentesIA.length === 1 && chamou === 1 && lido().mensagemSugeridaIA === "nova");
+}
 
 // ---------------------------------------------------------------------------- feriados
 {

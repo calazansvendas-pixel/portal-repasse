@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Search } from "lucide-react";
-import { Rotulo } from "@/components/admin/ui";
+import { Plus, Search } from "lucide-react";
+import { Botao, Rotulo } from "@/components/admin/ui";
 import { CartaoRegraEtapa } from "@/components/etapas/CartaoRegraEtapa";
 import { ETAPAS_26, etapaDoCatalogo, rotuloDaEtapa } from "@/lib/etapas/catalogo";
-import { chaveNome, montarPainel, type Regra } from "@/lib/etapas/regras";
+import { chaveNome, montarPainel, novoCard, type DadosRegra, type Regra } from "@/lib/etapas/regras";
 import { useEmpreendimentos } from "@/lib/hooks/useEmpreendimentos";
 import { useRegrasEtapas } from "@/lib/hooks/useRegrasEtapas";
 import { normalize } from "@/lib/utils/texto";
@@ -35,12 +35,35 @@ function passa(r: Regra, f: typeof SEM_FILTRO): boolean {
 }
 
 export function PainelControle26Etapas() {
-  const { regras, colaboradores, pracas, carregando, erro, recarregar, salvar, remover } = useRegrasEtapas();
+  const { regras, colaboradores, pracas, carregando, erro, recarregar, salvar, sugerir, remover } = useRegrasEtapas();
   const { ativos: produtos } = useEmpreendimentos();
   const [filtro, setFiltro] = useState(SEM_FILTRO);
   const mudar = (campos: Partial<typeof SEM_FILTRO>) => setFiltro((f) => ({ ...f, ...campos }));
-  const cards = montarPainel(regras);
-  const visiveis = new Set(cards.filter((r) => passa(r, filtro)).map((r) => r.id));
+  // Cards criados e ainda não salvos só existem na tela.
+  const [novos, setNovos] = useState<Regra[]>([]);
+  const [etapaDoNovo, setEtapaDoNovo] = useState("");
+  const gravados = montarPainel(regras);
+  const cards = montarPainel([...regras, ...novos.filter((n) => !regras.some((r) => r.id === n.id))]);
+  // Card ainda não salvo nunca é escondido pelo filtro.
+  const visiveis = new Set(cards.filter((r) => novos.some((n) => n.id === r.id) || passa(r, filtro)).map((r) => r.id));
+  const descartar = (id: string) => setNovos((lista) => lista.filter((n) => n.id !== id));
+
+  function criarCard(codigo: string) {
+    const principal = gravados.find((r) => r.id === codigo)!;
+    setNovos((lista) => [...lista, novoCard(principal)]);
+  }
+
+  async function salvarCard(dados: DadosRegra, id: string, versaoEsperada: string | null) {
+    const resultado = await salvar(dados, id, versaoEsperada);
+    if (!("erro" in resultado)) descartar(id);
+    return resultado;
+  }
+
+  async function removerCard(id: string) {
+    const falha = regras.some((r) => r.id === id) ? await remover(id) : null;
+    if (!falha) descartar(id);
+    return falha;
+  }
 
   const seletor = (rotulo: string, valor: string, aoMudar: (v: string) => void, todos: string, opcoes: [string, string][], destacar = false) => (
     <label className="block min-w-0">
@@ -62,6 +85,23 @@ export function PainelControle26Etapas() {
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="surface-card flex flex-col gap-3 p-4 sm:flex-row sm:items-end sm:justify-end">
+        <label className="block min-w-0 sm:w-[360px]">
+          <Rotulo>Etapa do novo card</Rotulo>
+          <select className="input-field" value={etapaDoNovo} onChange={(e) => setEtapaDoNovo(e.target.value)}>
+            <option value="">Escolha a etapa…</option>
+            {ETAPAS_26.map((e) => (
+              <option key={e.codigo} value={e.codigo}>
+                {rotuloDaEtapa(e.codigo)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Botao tom="verde" onClick={() => criarCard(etapaDoNovo)} disabled={!etapaDoNovo}>
+          <Plus size={14} /> Criar novo card
+        </Botao>
+      </div>
+
       <div className="surface-card overflow-hidden">
         <h2 className="card-header section-label">Filtros</h2>
         <div className="flex flex-col gap-3 p-4 sm:p-5">
@@ -97,7 +137,7 @@ export function PainelControle26Etapas() {
         </div>
         <p className="card-footer">
           Sem pessoa fixa no card, vale a distribuição oficial: Serra → Eliane; Vila Velha → Andressa; Vitória e Jardim Camburi → Catharina; etapas de Analista → Paulo.{" "}
-          {visiveis.size} de {cards.length} regras. Nas mensagens use {"{cliente}"}, {"{empreendimento}"}, {"{unidade}"}, {"{observacao}"} e {"{financiamento}"}.
+          {visiveis.size} de {cards.length} cards. Nas mensagens use {"{cliente}"}, {"{empreendimento}"}, {"{unidade}"}, {"{observacao}"} e {"{financiamento}"}.
         </p>
       </div>
 
@@ -107,11 +147,14 @@ export function PainelControle26Etapas() {
         <div key={r.id} className={cn(!visiveis.has(r.id) && "hidden")}>
           <CartaoRegraEtapa
             regra={r}
+            cards={gravados.filter((g) => g.codigo === r.codigo)}
+            onNovoCard={criarCard}
             colaboradores={colaboradores}
             pracas={pracas}
             produtos={produtos}
-            onSalvar={salvar}
-            onRemover={remover}
+            onSalvar={salvarCard}
+            onSugerir={sugerir}
+            onRemover={removerCard}
             onRecarregar={recarregar}
           />
         </div>

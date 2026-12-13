@@ -1,6 +1,6 @@
-// Regra de uma etapa: quem faz, o que faz e o que falar. Cada etapa tem a regra geral (qualquer praça
-// e produto) e pode ter exceções por praça e/ou produto. Módulo puro: usado pela tela, pela API e
-// pelo roteador.
+// Regra de uma etapa: quem faz, o que faz e o que falar. Cada etapa tem um ou mais cards: o principal
+// (documento com o próprio código) e os criados pelo gestor ("codigo__…"), cada um valendo para uma
+// combinação de praça e produto. Módulo puro: usado pela tela, pela API e pelo roteador.
 import { CARGOS_REGRA, DESTINOS_ESPECIAIS, ETAPAS_26, etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa, type CargoRegra } from "./catalogo";
 import { mensagensSugeridas, modosDaEtapa, type Mensagens } from "./mensagens";
 import { normalize } from "@/lib/utils/texto";
@@ -25,7 +25,10 @@ export interface DadosRegra {
   /** Código da etapa; "" = encerramento. */
   proximaEtapa: string;
   seNaoContinuar: string;
+  /** Regra do Gestor: o que o colaborador faz. */
   acao: string;
+  /** O que a IA sugeriu a partir da regra do gestor. Ausente nas regras anteriores ao campo. */
+  sugestaoIA?: string;
   mensagens: Mensagens;
 }
 
@@ -49,14 +52,37 @@ export const chaveNome = (texto: string) =>
     .filter((p) => p && !["de", "da", "do", "das", "dos"].includes(p))
     .join(" ");
 
-/** A geral usa o próprio código; a exceção acrescenta o escopo, então dois escopos nunca colidem. */
-export function idDaRegra(codigo: string, praca: string, produto: string): string {
-  const p = chaveNome(praca);
-  const e = chaveNome(produto);
-  return p || e ? `${codigo}__${p.replace(/ /g, "-")}__${e.replace(/ /g, "-")}` : codigo;
-}
+/** O card principal ou um dos criados para essa etapa. */
+export const ehCardDaEtapa = (id: string, codigo: string) => id === codigo || (id.startsWith(`${codigo}__`) && /^[a-z0-9._-]+$/.test(id));
+
+export const idDeNovoCard = (codigo: string) => `${codigo}__${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
 export const ehGeral = (r: Pick<DadosRegra, "praca" | "produto">) => !chaveNome(r.praca) && !chaveNome(r.produto);
+
+/** O card desta etapa (que não seja o próprio) que já vale para a mesma praça e produto. */
+export const cardNoMesmoEscopo = (cards: Regra[], dados: Pick<DadosRegra, "codigo" | "praca" | "produto">, id: string) =>
+  cards.find((r) => r.codigo === dados.codigo && r.id !== id && chaveNome(r.praca) === chaveNome(dados.praca) && chaveNome(r.produto) === chaveNome(dados.produto));
+
+export const mensagemDuplicado = (d: Pick<DadosRegra, "codigo" | "praca" | "produto">) =>
+  `Já existe um card da etapa ${d.codigo} para ${d.praca || "todas as praças"} · ${d.produto || "todos os produtos"}. Escolha outra Praça ou Produto para salvar.`;
+
+/** A etiqueta que diferencia os cards da mesma etapa. */
+export const rotuloDoCard = (r: Pick<DadosRegra, "praca" | "produto" | "colaboradorNome">) =>
+  ehGeral(r) ? "Regra Geral" : [r.praca, r.produto, r.colaboradorNome.trim().split(" ")[0]].filter(Boolean).join(" · ");
+
+/** Card novo: herda os textos do principal; praça, produto e pessoa ficam para o gestor escolher. */
+export function novoCard({ origem: _, ...principal }: Regra): Regra {
+  return {
+    ...principal,
+    id: idDeNovoCard(principal.codigo),
+    praca: "",
+    produto: "",
+    colaboradorId: "",
+    colaboradorNome: "",
+    mensagens: { ...principal.mensagens },
+    ultimaAlteracao: null,
+  };
+}
 
 export function regraPadrao(codigo: string): Regra {
   const etapa = etapaDoCatalogo(codigo)!;
@@ -76,12 +102,23 @@ export function regraPadrao(codigo: string): Regra {
   };
 }
 
-/** O que a tela lista: as 26 gerais (salvas ou sugeridas) e as exceções, na ordem das etapas. */
+/**
+ * "Restaurar padrão": o último salvo (ou, se nunca houve, o texto do catálogo que veio em `salvo`)
+ * volta para a regra, as mensagens e a sugestão. Os seletores ficam como estão na tela.
+ */
+export const restaurarSalvo = (rascunho: DadosRegra, salvo: DadosRegra): DadosRegra => ({
+  ...rascunho,
+  acao: salvo.acao,
+  mensagens: { ...salvo.mensagens },
+  sugestaoIA: salvo.sugestaoIA,
+});
+
+/** O que a tela lista: em cada etapa, o card principal (salvo ou sugerido) e os demais. */
 export function montarPainel(salvas: Regra[]): Regra[] {
   return ETAPAS_26.flatMap(({ codigo }) => {
     const daEtapa = salvas.filter((r) => r.codigo === codigo);
-    const excecoes = daEtapa.filter((r) => !ehGeral(r)).sort((a, b) => a.id.localeCompare(b.id));
-    return [daEtapa.find(ehGeral) ?? regraPadrao(codigo), ...excecoes];
+    const demais = daEtapa.filter((r) => r.id !== codigo).sort((a, b) => a.id.localeCompare(b.id));
+    return [daEtapa.find((r) => r.id === codigo) ?? regraPadrao(codigo), ...demais];
   });
 }
 
@@ -111,6 +148,7 @@ export function lerDadosRegra(bruto: unknown): DadosRegra | string {
     proximaEtapa,
     seNaoContinuar,
     acao: texto(d.acao, LIMITE_TEXTO),
+    sugestaoIA: texto(d.sugestaoIA, LIMITE_TEXTO),
     mensagens,
   };
 }
@@ -128,6 +166,7 @@ export function resumirMudancas(antes: DadosRegra, depois: DadosRegra): string {
   troca("Próxima etapa", destinoLegivel(antes.proximaEtapa), destinoLegivel(depois.proximaEtapa));
   troca("Se não continuar", destinoLegivel(antes.seNaoContinuar), destinoLegivel(depois.seNaoContinuar));
   if (antes.acao.trim() !== depois.acao.trim()) itens.push("Texto do que o colaborador faz");
+  if ((antes.sugestaoIA ?? "").trim() !== (depois.sugestaoIA ?? "").trim()) itens.push("Sugestão da IA");
   for (const m of modosDaEtapa(depois.codigo)) {
     if ((antes.mensagens[m.id] ?? "").trim() !== (depois.mensagens[m.id] ?? "").trim()) {
       itens.push(m.id === "padrao" ? "Mensagem ao corretor" : `Mensagem “${m.nome}”`);

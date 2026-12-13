@@ -4,7 +4,7 @@ import { checklistDoCard } from "@/lib/kanban/checklist";
 import { chave, documentosDaPasta, idDoExtra, type ItemEspecifico } from "@/lib/kanban/documentos";
 import { emEspera } from "@/lib/kanban/espera";
 import { cita } from "@/lib/kanban/exigencias";
-import { TENTATIVAS_IA, decidirIA, estadoDoPrompt, hashConteudo, modoAutomatico, type IaMeta } from "@/lib/kanban/iaCard";
+import { TENTATIVAS_IA, decidirIA, estadoDoPrompt, hashConteudo, modoAutomatico, situacaoDaEntrada, type IaMeta } from "@/lib/kanban/iaCard";
 import { COLECAO_PASTAS, distribuir, mensagemDaPasta, resumoDaLinhaDoTempo, type PastaOperacional } from "@/lib/kanban/pastas";
 import { DOC_PARAMETROS, lerParametros } from "@/lib/parametros";
 import { registrarEventos, type Autor } from "@/lib/server/auditoria";
@@ -79,6 +79,8 @@ export async function gerarParaCard(
       motivo: pasta.motivo,
       modo,
       falouPorTelefone,
+      regra: regra.id === regra.codigo ? regra.acao : `${regra.id}|${regra.acao}`,
+      trajetoria: situacaoDaEntrada(pasta).trajetoria,
     });
 
   if (!opcoes.forcar && pasta.mensagemSugeridaIA && pasta.iaMeta?.hash === hash && pasta.iaMeta.estado === estadoCom([])) {

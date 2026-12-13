@@ -82,6 +82,14 @@ export function useRegrasEtapas() {
     }
   }
 
+  async function sugerir(regra: DadosRegra): Promise<{ sugestaoIA: string; mensagens: DadosRegra["mensagens"] } | { erro: string }> {
+    try {
+      return await chamar("", "POST", regra);
+    } catch (e) {
+      return { erro: mensagemDe(e) };
+    }
+  }
+
   /** Devolve a mensagem de erro, se houver. */
   async function remover(id: string): Promise<string | null> {
     try {
@@ -101,6 +109,7 @@ export function useRegrasEtapas() {
     erro,
     recarregar,
     salvar,
+    sugerir,
     remover,
   };
 }

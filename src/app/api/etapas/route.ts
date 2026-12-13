@@ -7,6 +7,7 @@ import { PRACAS_OFICIAIS } from "@/lib/pracas";
 import { autenticar, type Autenticado } from "@/lib/server/autenticar";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
 import { listarRegras, removerExcecao, salvarRegra } from "@/lib/server/etapas";
+import { sugerirRegra } from "@/lib/server/ia";
 import { lerUsuarios, respostaDeErro } from "@/lib/server/usuarios";
 
 export const runtime = "nodejs";
@@ -42,6 +43,22 @@ export async function GET(req: NextRequest) {
     });
   } catch (error) {
     return respostaDeErro("etapas/GET", error);
+  }
+}
+
+/** Gera (sem gravar) a sugestão da IA a partir da regra do gestor que está na tela. */
+export async function POST(req: NextRequest) {
+  try {
+    const auth = await autorizar(req);
+    if (auth instanceof NextResponse) return auth;
+    const dados = lerDadosRegra(await req.json().catch(() => null));
+    if (typeof dados === "string") return NextResponse.json({ erro: dados }, { status: 400 });
+    if (!dados.acao) return NextResponse.json({ erro: "Escreva primeiro a Regra do Gestor." }, { status: 400 });
+    const sugestao = await sugerirRegra(dados);
+    if ("erro" in sugestao) return NextResponse.json({ erro: sugestao.erro }, { status: sugestao.status });
+    return NextResponse.json(sugestao);
+  } catch (error) {
+    return respostaDeErro("etapas/POST", error);
   }
 }
 

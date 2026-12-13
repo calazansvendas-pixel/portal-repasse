@@ -18,8 +18,8 @@ export interface Pasta {
 
 export interface Roteamento {
   regra: Regra;
-  /** 1 = etapa + produto; 2 = etapa + praça; 3 = regra geral. */
-  prioridade: 1 | 2 | 3;
+  /** 1 = praça + produto; 2 = só praça; 3 = só produto; 4 = geral. */
+  prioridade: 1 | 2 | 3 | 4;
 }
 
 export const codigoDaEtapa = (etapa: string) => etapa.trim().match(/^\d+\.\d+/)?.[0] ?? "";
@@ -64,8 +64,8 @@ export function responsavelPadrao(cargo: CargoRegra, praca: string): string {
 }
 
 /**
- * Prioridade: 1) etapa + produto exato; 2) etapa + praça do empreendimento; 3) regra geral da etapa
- * (ou a sugestão padrão, se ninguém salvou). null = etapa fora das 26.
+ * Vale o card mais específico da etapa: 1) praça e produto; 2) praça; 3) produto; 4) Todas/Todos
+ * (ou o texto do catálogo, se nenhum card salvo for geral). null = etapa fora das 26.
  */
 export function rotearPasta(
   regras: Regra[],
@@ -78,15 +78,23 @@ export function rotearPasta(
   const produto = chaveNome(pasta.produto ?? "");
   const praca = chaveNome(empreendimentos.find((e) => chaveNome(e.nome) === produto)?.praca || pasta.praca || "");
   const daEtapa = regras.filter((r) => r.codigo === codigo);
-  const naPraca = (r: Regra) => !!praca && chaveNome(r.praca) === praca;
-
-  const doProduto = daEtapa.filter((r) => !!produto && chaveNome(r.produto) === produto && (!chaveNome(r.praca) || naPraca(r)));
-  // Entre regras do mesmo produto, a que também acerta a praça é a mais específica.
-  const porProduto = doProduto.find(naPraca) ?? doProduto[0];
-  if (porProduto) return { regra: porProduto, prioridade: 1 };
-  const porPraca = daEtapa.find((r) => !chaveNome(r.produto) && naPraca(r));
-  if (porPraca) return { regra: porPraca, prioridade: 2 };
-  return { regra: daEtapa.find(ehGeral) ?? regraPadrao(codigo), prioridade: 3 };
+  // Card com praça ou produto preenchido só serve se bater com a pasta.
+  const achar = (comPraca: boolean, comProduto: boolean) =>
+    daEtapa.find((r) => {
+      const p = chaveNome(r.praca);
+      const e = chaveNome(r.produto);
+      return (comPraca ? !!p && p === praca : !p) && (comProduto ? !!e && e === produto : !e);
+    });
+  const niveis = [
+    [true, true],
+    [true, false],
+    [false, true],
+  ] as const;
+  for (const [i, [comPraca, comProduto]] of niveis.entries()) {
+    const regra = achar(comPraca, comProduto);
+    if (regra) return { regra, prioridade: (i + 1) as 1 | 2 | 3 };
+  }
+  return { regra: daEtapa.find(ehGeral) ?? regraPadrao(codigo), prioridade: 4 };
 }
 
 // "Conforme conversamos por telefone, " e variações, para tirar quando não houve ligação.

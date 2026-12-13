@@ -1,7 +1,9 @@
 // Mensagem ao corretor e resumo da pasta pelo Google Gemini. Só roda no servidor e só quando
 // GEMINI_API_KEY está configurada; qualquer falha devolve o texto das regras.
-import { etapaDoCatalogo, rotuloDaEtapa } from "@/lib/etapas/catalogo";
-import type { Regra } from "@/lib/etapas/regras";
+import { etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa } from "@/lib/etapas/catalogo";
+import { mensagensSugeridas, modosDaEtapa, type Mensagens } from "@/lib/etapas/mensagens";
+import { LIMITE_TEXTO, type DadosRegra, type Regra } from "@/lib/etapas/regras";
+import { situacaoDaEntrada } from "@/lib/kanban/iaCard";
 import { checklistDoCard, type ChecklistDoCard } from "@/lib/kanban/checklist";
 import { dataHoraCurta, type PastaOperacional } from "@/lib/kanban/pastas";
 import { aplicarLigacao } from "@/lib/services/taskRouter";
@@ -30,9 +32,9 @@ Tom: cordial, direto, parceiro e consultivo. Frases curtas. Comece com um "Olá!
 REGRA NEGATIVA ABSOLUTA: a mensagem fala só do que FALTA. Nunca mencione o que já consta, foi enviado, anexado, recebido, inserido, preenchido ou alterado. São proibidas frases como "onde já consta...", "vimos que você anexou...", "recebemos o documento...", "considerando a alteração de dados cadastrais" e qualquer outra equivalente. Observação, motivo, anotação ou histórico que só registra algo já feito (ex.: "Incluso anexo: FICHACADASTRAL.pdf", "dados cadastrais alterados") é informação interna: serve apenas para você não cobrar o que já está lá, e não aparece na mensagem de forma nenhuma.
 
 A mensagem tem três partes:
-- "abertura": curta e direta, no máximo duas frases. Se há o que providenciar, confirme que o cadastro do cliente foi conferido no Portal de Repasse e diga que segue o que ainda precisa ser providenciado. Se não há, diga em que pé está a etapa (siga "regraDaEtapa" e "mensagemBase"). De "observacaoDaPlanilha", "motivoDaPlanilha" e "anotacoesInternas", traga só o que ainda está por fazer: pendência, problema a corrigir, prazo, data ou combinado (ex.: o cliente só consegue enviar na sexta). Nunca narre o histórico.
-  Na etapa 0.01, é a conferência inicial do cadastro e dos documentos básicos para a entrada da pasta: diga isso na abertura. Se a identificação estiver pendente, o tópico dela pede um documento de identificação válido com foto, de preferência RG ou CNH.
-- "topicos": só o que falta (curtos), um tópico curto por item. Inclua TODOS os itens de "documentos.pendentes", cada um com o seu "id". Dos "passos.pendentes", inclua só o que depende do corretor, reescrito como pedido a ele (também com o "id"); tarefas internas da equipe (conferir, registrar, acompanhar, encerrar) ficam de fora. Se a observação ou anotação detalha um item da lista (ex.: renda comprovada por extrato bancário), escreva o detalhe no texto desse item, sem criar outro; só uma pendência realmente nova entra sem "id". Na etapa 3.07, nunca diga só que há "um ajuste necessário": diga qual é, conforme a observação. "Virar a pasta" nunca é tópico: isso é o fechamento. Se não falta nada do corretor, devolva [].
+- "abertura": curta e direta, no máximo duas frases. Se há o que providenciar e "situacaoDaEntrada.tipo" é "entrada_nova", confirme que o cadastro do cliente foi conferido no Portal de Repasse e diga que segue o que ainda precisa ser providenciado. Se há o que providenciar e não é entrada nova, vá direto ao motivo atual (o que precisa ser ajustado agora). Se não há, diga em que pé está a etapa (siga "regraDaEtapa" e "mensagemBase"). De "observacaoDaPlanilha", "motivoDaPlanilha" e "anotacoesInternas", traga só o que ainda está por fazer: pendência, problema a corrigir, prazo, data ou combinado (ex.: o cliente só consegue enviar na sexta). Nunca narre o histórico.
+  Na etapa 0.01, só quando é entrada nova, é a conferência inicial do cadastro e dos documentos básicos para a entrada da pasta: diga isso na abertura. Se a identificação estiver pendente, o tópico dela pede um documento de identificação válido com foto, de preferência RG ou CNH.
+- "topicos": só o que falta (curtos), um tópico curto por item. Quando "soOMotivoAtual" é false, inclua TODOS os itens de "documentos.pendentes", cada um com o seu "id". Quando é true, inclua SÓ o que a observação, o motivo ou as anotações atuais pedem (com o "id", se for item da lista); os demais pendentes ficam de fora. Dos "passos.pendentes", inclua só o que depende do corretor, reescrito como pedido a ele (também com o "id"); tarefas internas da equipe (conferir, registrar, acompanhar, encerrar) ficam de fora. Se a observação ou anotação detalha um item da lista (ex.: renda comprovada por extrato bancário), escreva o detalhe no texto desse item, sem criar outro; só uma pendência realmente nova entra sem "id". Na etapa 3.07, nunca diga só que há "um ajuste necessário": diga qual é, conforme a observação. "Virar a pasta" nunca é tópico: isso é o fechamento. Se não falta nada do corretor, devolva [].
 - "fechamento": se há o que o corretor enviar ou regularizar, pergunte se ele consegue fazer isso para darmos andamento e virar a pasta para "proximaEtapa". Se não há, diga o próximo passo conforme a regra da etapa. Sem "proximaEtapa", não fale em virar a pasta. O fechamento sempre diz qual é a ação; nunca "consegue fazer isso?".
 
 Regras obrigatórias:
@@ -44,6 +46,7 @@ Regras obrigatórias:
 6. Preserve os prazos, valores, taxas, ordem de assinatura e orientações de "mensagemBase" e "regraDaEtapa". Se "mensagemBase" começa com "Assunto:", mantenha essa linha no começo da abertura (é um e-mail).
 7. Não cite empreendimento nem unidade: o cliente ainda não fechou a compra.
 8. "situacaoDosDocumentos" manda mais que "mensagemBase": o pedido de documentos do modelo só vale se houver pendentes.
+9. MOMENTO ATUAL (obrigatória): parta sempre de "regraDaEtapa" (a regra do gestor), mas adapte a "orientacao" e a mensagem ao que está acontecendo agora com o cliente, segundo "situacaoDaEntrada", "historico", "anotacoesInternas", "observacaoDaPlanilha" e "motivoDaPlanilha". Se "situacaoDaEntrada.tipo" for diferente de "entrada_nova" (a pasta voltou, avançou ou já está em andamento), NÃO repita o roteiro de primeira entrada (conferência inicial, apresentação do cadastro, lista genérica de boas-vindas), mesmo que "regraDaEtapa" ou "mensagemBase" o tragam: trate só o motivo atual do retorno ou da pendência. Havendo informações conflitantes, vale a mais recente. Se os dados não dizem o motivo do retorno, não invente um: peça à colaboradora, em "orientacao", que confira. A regra negativa absoluta continua valendo.
 
 Responda em JSON: {"abertura": string, "topicos": [{"id": string, "texto": string}], "fechamento": string, "orientacao": string[], "resumo": string[], "documentos": string[], "jaAnexados": string[]}
 - "orientacao": de 1 a 4 frases curtas para a colaboradora (não para o corretor): o que conferir ou executar neste card agora, conforme "regraDaEtapa" e a observação. Sem repetir a lista de documentos.
@@ -78,7 +81,9 @@ function montar(
   pendentes: { id: string; nome: string }[],
   novos: string[],
   cliente: string,
-  anexados: Set<string>
+  anexados: Set<string>,
+  entradaNova: boolean,
+  soOMotivoAtual: boolean
 ): string {
   const parte = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const topicos = (Array.isArray(saida.topicos) ? saida.topicos : [])
@@ -89,14 +94,35 @@ function montar(
   const chaveDe = (s: string) => normalize(s).replace(/[^a-z0-9]+/g, " ").trim();
   // Item sem "id" que só repete o detalhe de outro tópico não vira linha nova.
   const unicos = topicos.filter((t) => t.id || !topicos.some((o) => o !== t && o.id && chaveDe(o.texto).includes(chaveDe(t.texto))));
-  const lista = [...unicos.map((t) => t.texto), ...pendentes.filter((p) => !citados.has(p.id) && !anexados.has(p.id)).map((p) => p.nome)];
+  const lista = [...unicos.map((t) => t.texto), ...(soOMotivoAtual ? [] : pendentes.filter((p) => !citados.has(p.id) && !anexados.has(p.id)).map((p) => p.nome))];
   lista.push(...novos.filter((n) => !lista.some((t) => chaveDe(t).includes(chaveDe(n)))));
   let abertura = semOQueJaConsta(parte(saida.abertura));
   const fechamento = semOQueJaConsta(parte(saida.fechamento));
   if (!parte(saida.abertura) || !fechamento) throw new Error("Gemini sem mensagem");
   // Sobrou no máximo o cumprimento: entra a abertura padrão.
-  if (abertura.length < 12) abertura = `Olá! Conferimos o cadastro de ${cliente} no Portal de Repasse.`;
+  if (abertura.length < 12) abertura = entradaNova ? `Olá! Conferimos o cadastro de ${cliente} no Portal de Repasse.` : `Olá! Sobre ${cliente}, segue o que precisamos agora.`;
   return [abertura, lista.map((t) => `• ${t}`).join("\n"), fechamento].filter(Boolean).join("\n\n");
+}
+
+/** null = a IA está ocupada (limite ou sobrecarga). Qualquer outra falha é lançada. */
+async function chamarGemini(chave: string, instrucao: string, dados: unknown): Promise<Record<string, unknown> | null> {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": chave },
+    signal: AbortSignal.timeout(20_000),
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: instrucao }] },
+      contents: [{ role: "user", parts: [{ text: JSON.stringify(dados) }] }],
+      generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
+    }),
+  });
+  if (res.status === 429 || res.status === 503) {
+    console.error(`[ia] Gemini ocupado (${res.status})`);
+    return null;
+  }
+  if (!res.ok) throw new Error(`Gemini respondeu ${res.status}`);
+  const json = await res.json();
+  return JSON.parse(json.candidates?.[0]?.content?.parts?.[0]?.text ?? "") as Record<string, unknown>;
 }
 
 export async function gerarComIA(
@@ -114,6 +140,11 @@ export async function gerarComIA(
   const destino = contexto.proximaEtapa ?? regra.proximaEtapa;
   const proxima = destino && etapaDoCatalogo(destino) ? rotuloDaEtapa(destino) : destino;
   const livre = (v: string | undefined) => semDadosPessoais(v ?? "");
+  const situacao = situacaoDaEntrada(pasta);
+  // Pasta que voltou ou avançou, com motivo registrado: o resto do checklist não é cobrado de novo.
+  const soOMotivoAtual =
+    (situacao.tipo === "retornou" || situacao.tipo === "avancou") &&
+    !!(pasta.observacao?.trim() || pasta.motivo?.trim() || pasta.notasOperacionais?.some((n) => n.etapaCodigo === pasta.etapa));
   // Vai só o necessário para a mensagem: nada de renda, CPF ou telefone.
   const dados = {
     cliente: pasta.cliente,
@@ -121,6 +152,11 @@ export async function gerarComIA(
     proximaEtapa: proxima || null,
     seNaoContinuar: regra.seNaoContinuar || null,
     regraDaEtapa: regra.acao,
+    situacaoDaEntrada: {
+      tipo: situacao.tipo,
+      etapaAnterior: situacao.etapaAnterior ? rotuloDaEtapa(situacao.etapaAnterior) : null,
+      trajetoria: situacao.trajetoria.map(rotuloDaEtapa),
+    },
     documentos: { pendentes: documentosPendentes, concluidos: checklist.documentos.concluidos },
     passos: { pendentes: numerar("P", checklist.passos.pendentes), concluidos: checklist.passos.concluidos },
     situacaoDosDocumentos: documentosPendentes.length
@@ -131,29 +167,15 @@ export async function gerarComIA(
     documentosConferidos: !documentosPendentes.length && checklist.documentos.concluidos.length > 0,
     observacaoDaPlanilha: livre(pasta.observacao),
     motivoDaPlanilha: livre(pasta.motivo),
-    anotacoesInternas: (pasta.notasOperacionais ?? []).slice(-10).map((n) => ({ quando: dataHoraCurta(n.criadoEm), etapa: n.etapaCodigo, texto: livre(n.texto) })),
+    anotacoesInternas: (pasta.notasOperacionais ?? []).slice(-30).map((n) => ({ quando: dataHoraCurta(n.criadoEm), etapa: n.etapaCodigo, texto: livre(n.texto) })),
     falouPorTelefone,
-    historico: pasta.historicoImportacoes.slice(-20).map((h) => ({ quando: dataHoraCurta(h.dataHora), etapa: rotuloDaEtapa(h.etapa), observacao: livre(h.observacao) })),
+    soOMotivoAtual,
+    historico: pasta.historicoImportacoes.slice(-40).map((h) => ({ quando: dataHoraCurta(h.dataHora), etapa: rotuloDaEtapa(h.etapa), observacao: livre(h.observacao) })),
     mensagemBase: livre(contexto.mensagemBase ?? reserva.mensagem),
   };
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": chave },
-      signal: AbortSignal.timeout(20_000),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: INSTRUCAO }] },
-        contents: [{ role: "user", parts: [{ text: JSON.stringify(dados) }] }],
-        generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
-      }),
-    });
-    if (res.status === 429 || res.status === 503) {
-      console.error(`[ia] Gemini ocupado (${res.status}): usando as regras`);
-      return { ...reserva, origem: "regras", limite: true };
-    }
-    if (!res.ok) throw new Error(`Gemini respondeu ${res.status}`);
-    const json = await res.json();
-    const saida = JSON.parse(json.candidates?.[0]?.content?.parts?.[0]?.text ?? "") as Record<string, unknown>;
+    const saida = await chamarGemini(chave, INSTRUCAO, dados);
+    if (!saida) return { ...reserva, origem: "regras", limite: true };
     const documentos = listaDeTextos(saida.documentos, 8, 80);
     // A IA só pode tirar um pendente da lista se o card registra algum anexo.
     const registros = [pasta.observacao, pasta.motivo, ...pasta.historicoImportacoes.map((h) => h.observacao), ...(pasta.notasOperacionais ?? []).map((n) => n.texto)];
@@ -164,14 +186,71 @@ export async function gerarComIA(
       registros.some((t) => /anexo\b[^\n]*ficha[ _-]?cadastral/.test(normalize(t ?? ""))) &&
       !/(apresentar|enviar|falta|ajustar|corrigir|atualizar|preencher|assinar)[^.]*\bficha/.test(normalize(`${pasta.motivo ?? ""}. ${pasta.observacao}`));
     const anexados = documentosPendentes.filter((d) => marcados.includes(d.id) || (fichaAnexada && d.nome.startsWith("Ficha da Morar")));
-    const mensagem = aplicarLigacao(montar(saida, documentosPendentes, documentos, pasta.cliente, new Set(anexados.map((d) => d.id))), falouPorTelefone);
+    const mensagem = aplicarLigacao(montar(saida, documentosPendentes, documentos, pasta.cliente, new Set(anexados.map((d) => d.id)), situacao.tipo === "entrada_nova", soOMotivoAtual), falouPorTelefone);
     const resumo = listaDeTextos(saida.resumo, 30, 400);
     const conferir = anexados.length
       ? [`Fora da mensagem por constar como anexado: ${anexados.map((d) => d.nome).join("; ")}. Confira no Portal e marque no checklist.`]
       : [];
+    const semMarcar = documentosPendentes.length - anexados.length;
+    if (soOMotivoAtual && semMarcar) {
+      conferir.push(`A mensagem trata só do motivo atual. Há ${semMarcar} item(ns) do checklist sem marcação: confira antes de enviar.`);
+    }
     return { mensagem, resumo: resumo.length ? resumo : reserva.resumo, origem: "ia", documentos, orientacao: [...conferir, ...listaDeTextos(saida.orientacao, 4, 240)].slice(0, 4) };
   } catch (erro) {
     console.error("[ia] usando as regras:", erro instanceof Error ? erro.message : erro);
     return { ...reserva, origem: "regras" };
+  }
+}
+
+const INSTRUCAO_REGRA = `Você apoia o gestor do repasse da Morar Construtora a transformar a regra de uma etapa em orientação prática. Escreva em português do Brasil.
+
+Você recebe a "regraDoGestor" (a diretriz oficial: ela manda em tudo) e os dados da etapa. "modeloPadrao" é só referência de formato, prazos, taxas e ordem de assinatura: onde divergir da regra do gestor, vale a regra do gestor.
+
+Responda em JSON: {"orientacao": string[], "mensagens": {"<id do modo>": string}}
+- "orientacao": de 2 a 6 passos curtos, na ordem de execução, dizendo ao colaborador o que conferir e fazer, inclusive o que fazer quando a pasta volta para a etapa e quando deve ser virada. Não invente prazo, valor, documento ou sistema que não esteja nos dados.
+- "mensagens": para cada item de "modos", o modelo de mensagem de WhatsApp ao corretor, curto, cordial e direto, começando com "Olá!" e terminando com o que se pede dele. Trate o corretor por "você". Use {cliente} no lugar do nome, sem presumir gênero. Os únicos outros campos permitidos são {financiamento}, {taxaMCMV} e {taxaSBPE}; {unidade} e {empreendimento} só onde o "modeloPadrao" já os usa. Não diga que houve ligação, nem que algo foi feito ou aprovado sem a regra dizer. Se o "modeloPadrao" começa com "Assunto:", mantenha essa linha (é um e-mail).`;
+
+const CAMPOS_DO_MODELO = /^\{(cliente|financiamento|taxaMCMV|taxaSBPE|unidade|empreendimento)\}$/;
+
+export interface SugestaoDeRegra {
+  sugestaoIA: string;
+  mensagens: Mensagens;
+}
+
+/** Painel das 26 Etapas: orientação e modelos a partir da regra que o gestor escreveu. Não grava nada. */
+export async function sugerirRegra(
+  regra: Pick<DadosRegra, "codigo" | "acao" | "cargo" | "proximaEtapa" | "seNaoContinuar">
+): Promise<SugestaoDeRegra | { erro: string; status: number }> {
+  const chave = process.env.GEMINI_API_KEY;
+  if (!chave) return { erro: "A IA não está configurada neste ambiente.", status: 503 };
+  const etapa = etapaDoCatalogo(regra.codigo)!;
+  const destino = (d: string) => (d && etapaDoCatalogo(d) ? rotuloDaEtapa(d) : d || null);
+  const modos = modosDaEtapa(regra.codigo);
+  const falha = { erro: "A IA não respondeu como esperado. Tente de novo.", status: 502 };
+  try {
+    const saida = await chamarGemini(chave, INSTRUCAO_REGRA, {
+      etapa: rotuloDaEtapa(regra.codigo),
+      cargo: nomeDoCargoRegra(regra.cargo),
+      slaEmDiasUteis: etapa.slaDias || null,
+      proximaEtapa: destino(regra.proximaEtapa),
+      seNaoContinuar: destino(regra.seNaoContinuar),
+      regraDoGestor: semDadosPessoais(regra.acao),
+      modos,
+      modeloPadrao: mensagensSugeridas(regra.codigo),
+    });
+    if (!saida) return { erro: "A IA está ocupada agora. Aguarde um minuto e tente de novo.", status: 429 };
+    const passos = listaDeTextos(saida.orientacao, 6, 300);
+    const recebidas = (saida.mensagens ?? {}) as Record<string, unknown>;
+    const mensagens: Mensagens = {};
+    for (const { id } of modos) {
+      const texto = typeof recebidas[id] === "string" ? (recebidas[id] as string).trim().slice(0, LIMITE_TEXTO) : "";
+      if (!texto || (texto.match(/\{[^}]*\}/g) ?? []).some((campo) => !CAMPOS_DO_MODELO.test(campo))) return falha;
+      mensagens[id] = texto;
+    }
+    if (!passos.length) return falha;
+    return { sugestaoIA: passos.map((p) => `• ${p.replace(/^[•\-*]\s*/, "")}`).join("\n"), mensagens };
+  } catch (erro) {
+    console.error("[ia] sugestão de regra:", erro instanceof Error ? erro.message : erro);
+    return falha;
   }
 }

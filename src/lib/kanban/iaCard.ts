@@ -59,9 +59,21 @@ export const estadoDoPrompt = (e: {
   motivo?: string;
   modo: string;
   falouPorTelefone: boolean;
+  regra?: string;
+  trajetoria?: string[];
 }) =>
   hashTexto(
-    JSON.stringify([[...e.documentos].sort(), [...e.passos].sort(), [...e.notas].sort(), enxuto(e.observacao), enxuto(e.motivo), e.modo, e.falouPorTelefone])
+    JSON.stringify([
+      [...e.documentos].sort(),
+      [...e.passos].sort(),
+      [...e.notas].sort(),
+      enxuto(e.observacao),
+      enxuto(e.motivo),
+      e.modo,
+      e.falouPorTelefone,
+      enxuto(e.regra),
+      e.trajetoria ?? [],
+    ])
   );
 
 export type DecisaoIA = "processar" | "repetido" | "aguardando" | "encerrada";
@@ -87,4 +99,33 @@ export function modoAutomatico(p: Conteudo): string {
   const modos = modosDaEtapa(p.etapa);
   if (p.etapa === "3.07" && exigenciasDaObservacao([p.motivo ?? "", p.observacao], { pendentes: [], concluidos: [] }).itens.length) return "ajuste";
   return modos[0].id;
+}
+
+export interface SituacaoDaEntrada {
+  /** "retornou": já esteve nesta etapa ou veio de uma mais adiantada. */
+  tipo: "entrada_nova" | "em_andamento" | "avancou" | "retornou";
+  etapaAnterior: string | null;
+  /** As etapas por onde passou, em ordem, sem repetir a consecutiva. */
+  trajetoria: string[];
+}
+
+export function situacaoDaEntrada(p: {
+  etapa: string;
+  historicoImportacoes: { dataHora: string; etapa: string; observacao: string }[];
+  notasOperacionais?: unknown[];
+}): SituacaoDaEntrada {
+  const historico = [...p.historicoImportacoes].sort((a, b) => a.dataHora.localeCompare(b.dataHora));
+  const trajetoria = [...historico.map((h) => h.etapa), p.etapa].filter((e, i, todas) => e !== todas[i - 1]);
+  const anteriores = trajetoria.slice(0, -1);
+  const etapaAnterior = anteriores[anteriores.length - 1] ?? null;
+  // Importar a mesma linha de novo não é movimentação.
+  const mexida = new Set(historico.map((h) => enxuto(h.observacao))).size > 1 || !!p.notasOperacionais?.length;
+  const tipo = !etapaAnterior
+    ? mexida
+      ? "em_andamento"
+      : "entrada_nova"
+    : anteriores.includes(p.etapa) || p.etapa < etapaAnterior
+      ? "retornou"
+      : "avancou";
+  return { tipo, etapaAnterior, trajetoria };
 }

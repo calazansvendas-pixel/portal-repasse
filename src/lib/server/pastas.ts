@@ -145,6 +145,7 @@ export async function importarPastas(
       if (decisao === "processar") paraIA.push(id);
       lote.update(ref, {
         ...estado,
+        ...(antes.etapa !== linha.etapa ? { iaMeta: FieldValue.delete(), mensagemSugeridaIA: FieldValue.delete(), orientacaoIA: FieldValue.delete() } : {}),
         ...(decisao === "processar" ? { iaPendente: pedidoIA(linha) } : decisao === "repetido" ? {} : { iaPendente: FieldValue.delete() }),
         ...(retorno ? camposDeRetorno(retorno, agora) : {}),
         ...(semFoto ? { estadoBase: estadoDaPasta(antes) } : {}),
