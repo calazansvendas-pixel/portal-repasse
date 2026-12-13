@@ -641,6 +641,22 @@ conferir("documento pendente que a IA esquecer entra na lista", comIa.origem ===
 responder({ abertura: "Olá! Documentos conferidos.", topicos: [], fechamento: "Próximo passo: 0.99." });
 const tudo = await gerarComIA(pastaIa, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] }, { checklist: { documentos: { pendentes: [], concluidos: ["Ficha"] }, passos: { pendentes: [], concluidos: [] } } });
 conferir("tudo marcado: sem lista, e a IA sabe que a conferência está ok", enviado.documentosConferidos === true && !tudo.mensagem.includes("•"));
+const semAnexo = { documentos: { pendentes: ["Ficha da Morar", "Documento de Identificação (RG/CNH)"], concluidos: [] }, passos: { pendentes: [], concluidos: [] } };
+const comAnexo = card({ etapa: "0.01", observacao: "Incluso anexo: FICHACADASTRAL.pdf", motivo: "", historicoImportacoes: [] });
+responder({
+  abertura: "Olá! Conferimos o cadastro de entrada, onde já consta a ficha. Vimos que você anexou o arquivo. Considerando a alteração de dados cadastrais, segue o que falta.\nConferimos a pasta no Portal.",
+  topicos: [{ id: "D1", texto: "Ficha da Morar" }, { id: "D2", texto: "Documento de identificação com foto (RG ou CNH)" }],
+  fechamento: "Recebemos o anexo. Consegue enviar e virar a pasta para 0.99?",
+  jaAnexados: ["D1"],
+});
+const soFalta = await gerarComIA(comAnexo, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] }, { checklist: semAnexo });
+conferir("frase sobre o que já consta não chega ao corretor", !/já consta|anexou|[Rr]ecebemos|alteração de dados/.test(soFalta.mensagem) && soFalta.mensagem.startsWith("Conferimos a pasta") === false && soFalta.mensagem.includes("Conferimos a pasta no Portal.") && soFalta.mensagem.endsWith("virar a pasta para 0.99?"));
+conferir("item já anexado sai da lista e vira conferência interna", !soFalta.mensagem.includes("Ficha da Morar") && soFalta.mensagem.includes("• Documento de identificação com foto") && soFalta.orientacao[0].includes("Ficha da Morar"));
+const iaSemAnexo = await gerarComIA({ ...comAnexo, observacao: "Segue para conferência" }, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] }, { checklist: semAnexo });
+conferir("sem anexo registrado, a IA não tira pendente da lista", iaSemAnexo.mensagem.includes("• Ficha da Morar"));
+responder({ abertura: "Olá! Conferimos o cadastro.", topicos: [{ id: "D1", texto: "Ficha da Morar" }], fechamento: "Consegue enviar?" });
+const ficha = await gerarComIA(comAnexo, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] }, { checklist: { documentos: { pendentes: ["Ficha da Morar (não precisa de assinatura)", "Extrato de FGTS"], concluidos: [] }, passos: { pendentes: [], concluidos: [] } } });
+conferir("FICHACADASTRAL anexada tira a Ficha da Morar mesmo se a IA insistir", !ficha.mensagem.includes("Ficha da Morar") && ficha.mensagem.includes("• Extrato de FGTS"));
 responder({ resumo: [] });
 const erroReal = console.error;
 console.error = () => {};
