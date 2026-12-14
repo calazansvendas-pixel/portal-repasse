@@ -10,6 +10,9 @@ import { lerFeriados } from "@/lib/server/feriados";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
 import { listarRegras } from "@/lib/server/etapas";
 import { pracaDaPasta } from "@/lib/services/taskRouter";
+import { etapaDoCatalogo } from "@/lib/etapas/catalogo";
+import { nomeDaImobiliaria } from "@/lib/etapas/mensagens";
+import type { MensagemEnviada } from "@/lib/types";
 import { registrarEventos, type Autor, type EventoPendente } from "@/lib/server/auditoria";
 
 /** Autor dos retornos que ninguém pediu. */
@@ -135,6 +138,46 @@ export async function guardarMensagemCopiada(db: Firestore, pasta: PastaOperacio
     .collection(COLECAO_PASTAS)
     .doc(pasta.id)
     .update({ ultimaMensagem: { texto, porNome: autor.nome ?? "", em: agora, etapaCodigo: pasta.etapa, etapaDesde: pasta.etapaDesde } });
+}
+
+/**
+ * "Mensagem Enviada": acrescenta o texto ao histórico da pasta e ao log de auditoria. Também vira a
+ * última mensagem do card, que a conclusão da ação guarda. null = pasta não existe.
+ */
+export async function registrarMensagemEnviada(db: Firestore, id: string, texto: string, autor: Autor, agora = new Date().toISOString()): Promise<MensagemEnviada | null> {
+  const ref = db.collection(COLECAO_PASTAS).doc(id);
+  // listarRegras põe no catálogo as etapas novas, para o nome delas sair certo.
+  await listarRegras(db);
+  const feito = await db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return null;
+    const pasta = { ...(snap.data() as PastaOperacional), id };
+    const envio: MensagemEnviada = {
+      id: randomUUID(),
+      texto,
+      enviadoPorUid: autor.uid,
+      enviadoPorNome: autor.nome ?? "",
+      enviadoEm: agora,
+      etapa: { codigo: pasta.etapa, nome: etapaDoCatalogo(pasta.etapa)?.nome ?? "" },
+      imobiliaria: nomeDaImobiliaria(pasta),
+      cliente: pasta.cliente,
+    };
+    t.update(ref, {
+      mensagensEnviadas: FieldValue.arrayUnion(envio),
+      ultimaMensagem: { texto, porNome: envio.enviadoPorNome, em: agora, etapaCodigo: pasta.etapa, etapaDesde: pasta.etapaDesde },
+    });
+    return { pasta, envio };
+  });
+  if (!feito) return null;
+  const { envio } = feito;
+  await registrarEventos(db, autor, [
+    {
+      tipo: "MENSAGEM_ENVIADA",
+      pasta: feito.pasta,
+      detalhes: { mensagemId: envio.id, texto, enviadoEm: agora, etapaNome: envio.etapa.nome, imobiliaria: envio.imobiliaria },
+    },
+  ]);
+  return envio;
 }
 
 /** Devolve à fila se `vale` ainda for verdade dentro da transação. */

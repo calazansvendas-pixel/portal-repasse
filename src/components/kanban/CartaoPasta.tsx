@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronDown, Copy, Sparkles } from "lucide-react";
+import { CheckCheck, ChevronDown, Copy, Send, Sparkles } from "lucide-react";
 import { Botao } from "@/components/admin/ui";
 import { comRodape, modosDaEtapa, preencherPasta } from "@/lib/etapas/mensagens";
 import type { Regra } from "@/lib/etapas/regras";
@@ -27,6 +27,7 @@ import type { Parametros } from "@/lib/parametros";
 import type { Geracao } from "@/lib/server/iaCards";
 import { avisar } from "@/lib/store/avisos";
 import { cn } from "@/lib/utils/cn";
+import { LIMITE_MENSAGEM } from "@/lib/types";
 
 interface Props {
   pasta: PastaOperacional;
@@ -44,6 +45,8 @@ interface Props {
   onBaixar: (id: string, documento: string, marcado: boolean) => Promise<string | null>;
   onGerarIA: (id: string, modo: string, falouPorTelefone: boolean, checklist: ChecklistDoCard, forcar: boolean) => Promise<Geracao>;
   onCopiar: (id: string, copia: { modo: string; falouPorTelefone: boolean; origem: "ia" | "regras"; texto: string }) => void;
+  /** "Mensagem Enviada": devolve a mensagem de erro, se houver. */
+  onEnviar: (id: string, texto: string) => Promise<string | null>;
   onConcluir: (id: string, resumo: string) => Promise<string | null>;
   onReabrir: (id: string) => Promise<string | null>;
   /** Abas "Aguardando" e "Concluídos": o card abre só com o carimbo, o resto a um clique. */
@@ -78,7 +81,7 @@ function Recolhivel({ titulo, children }: { titulo: string; children: ReactNode 
   );
 }
 
-export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feriados, parametrosProntos, iaDisponivel, onBaixar, onGerarIA, onCopiar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem, onConcluir, onReabrir, resumido }: Props) {
+export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feriados, parametrosProntos, iaDisponivel, onBaixar, onGerarIA, onCopiar, onEnviar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem, onConcluir, onReabrir, resumido }: Props) {
   const modos = modosDaEtapa(pasta.etapa);
   const [baixados, setBaixados] = useState<string[]>(pasta.checklist?.documentos ?? []);
   // Documento marcado por outra pessoa aparece quando o quadro é relido.
@@ -99,6 +102,9 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   const [concluindo, setConcluindo] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [verTudo, setVerTudo] = useState(false);
+  // Edição à mão do texto, presa à situação em que foi feita.
+  const [editado, setEditado] = useState<{ situacao: string; texto: string } | null>(null);
+  const [envio, setEnvio] = useState<"nao" | "gravando" | "feito">("nao");
 
   const aguardando = emEspera(pasta);
   // Venceu com o quadro aberto: já aparece como retorno, antes de o servidor gravar.
@@ -142,7 +148,12 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   const situacaoAtual = `${modo}|${falou}`;
   const pelasRegras = !daIA && (!iaDisponivel || semResposta === situacaoAtual);
   const mensagem = daIA ? comRodape(preencherPasta(daIA.mensagem, pasta), pasta.etapa) : (pelasRegras ? mensagemDaPasta(regra, pasta, { modo, falouPorTelefone: falou, parametros, documentos: documentosDaTela }) : "");
+  // O que está na caixa: é isto que se copia e se registra.
+  const edicao = editado?.situacao === situacaoAtual ? editado.texto : null;
+  const texto = edicao ?? mensagem;
+  const temTexto = !!texto.trim();
   const outraSituacao = !mensagem && !!ia?.mensagem;
+  const envios = [...(pasta.mensagensEnviadas ?? [])].sort((a, b) => b.enviadoEm.localeCompare(a.enviadoEm));
   const total = documentos.length;
   const feitos = documentos.filter((d) => baixados.includes(d.id)).length;
 
@@ -175,6 +186,8 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
     try {
       const checklist = { documentos: documentosDaTela, passos: { pendentes: [], concluidos: [] } };
       const texto = await onGerarIA(pasta.id, modo, falou, checklist, forcar);
+      // Mensagem nova substitui o que tinha sido editado.
+      setEditado(null);
       if (texto.origem === "ia") {
         setGerada(texto);
         setSemResposta(null);
@@ -190,14 +203,31 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
     }
   }
 
-  async function copiar() {
+  async function copiarTexto(conteudo: string) {
     try {
-      await navigator.clipboard.writeText(mensagem);
-      avisar("Mensagem copiada.", 3000, "info");
-      onCopiar(pasta.id, { modo, falouPorTelefone: falou, origem: daIA ? "ia" : "regras", texto: mensagem });
+      await navigator.clipboard.writeText(conteudo);
+      return true;
     } catch {
       avisar("Não foi possível copiar. Selecione o texto e copie manualmente.");
+      return false;
     }
+  }
+
+  async function copiar() {
+    if (!(await copiarTexto(texto))) return;
+    avisar("Mensagem copiada.", 3000, "info");
+    onCopiar(pasta.id, { modo, falouPorTelefone: falou, origem: daIA ? "ia" : "regras", texto });
+  }
+
+  /** Copia o que está na caixa e só então registra: sem cópia, nada é dado como enviado. */
+  async function enviar() {
+    setEnvio("gravando");
+    if (!(await copiarTexto(texto))) return setEnvio("nao");
+    const erro = await onEnviar(pasta.id, texto);
+    setEnvio(erro ? "nao" : "feito");
+    if (erro) return avisar(`A mensagem foi copiada, mas o envio não foi registrado: ${erro}`);
+    avisar("Copiada e registrada como enviada!", 3000, "info");
+    setTimeout(() => setEnvio("nao"), 3000);
   }
 
   return (
@@ -219,6 +249,14 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
         </p>
         {pasta.numero && <p className="text-xs text-ink-muted">Pasta nº {pasta.numero}</p>}
         {pasta.corretor && <p className="break-words text-xs text-ink-muted">{pasta.corretor}</p>}
+        {envios[0] && (
+          <p className="flex items-start gap-1 text-[11px] font-semibold text-morar-primary dark:text-brand-300">
+            <CheckCheck size={14} className="shrink-0" />
+            <span className="min-w-0 break-words">
+              Última mensagem enviada em {quando(envios[0].enviadoEm)} por {envios[0].enviadoPorNome || "alguém"}
+            </span>
+          </p>
+        )}
         <p className="text-xs font-semibold text-morar-primary dark:text-brand-300">
           {responsavel || "Sem responsável definido"}
           {praca && <span className="font-normal text-ink-muted"> • {praca}</span>}
@@ -460,29 +498,48 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
               O checklist ou as anotações mudaram depois desta mensagem: gere de novo.
             </p>
           )}
-          <p
-            className={cn(
-              "max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-morar-field p-2 text-xs dark:text-white",
-              mensagem ? "bg-morar-panel text-ink-primary dark:bg-white/5" : "min-h-[72px] border-dashed bg-white italic text-ink-muted dark:bg-transparent"
-            )}
-          >
-            {!parametrosProntos
-              ? "Carregando os parâmetros comerciais…"
-              : mensagem ||
-                (outraSituacao
+          <textarea
+            className="input-field h-auto resize-y py-2 leading-relaxed"
+            rows={temTexto ? 8 : 3}
+            maxLength={LIMITE_MENSAGEM}
+            aria-label="Mensagem para o corretor"
+            disabled={!parametrosProntos}
+            value={parametrosProntos ? texto : ""}
+            placeholder={
+              !parametrosProntos
+                ? "Carregando os parâmetros comerciais…"
+                : outraSituacao
                   ? "A situação mudou (telefone ou lançamento): clique em 'Gerar com IA' para montar a mensagem de novo."
-                  : "Confira o checklist e o histórico acima e clique em 'Gerar com IA' para montar a cobrança ao corretor…")}
-          </p>
+                  : "Confira o checklist e o histórico acima e clique em 'Gerar com IA' para montar a cobrança ao corretor…"
+            }
+            onChange={(e) => setEditado({ situacao: situacaoAtual, texto: e.target.value })}
+          />
+          {edicao !== null && (
+            <p className="mt-1 text-[11px] text-ink-muted">
+              Texto editado por você.{" "}
+              <button type="button" className="underline" onClick={() => setEditado(null)}>
+                Desfazer edições
+              </button>
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap gap-2">
-            <Botao tom={mensagem ? "verde" : "editar"} className="px-3 disabled:bg-morar-panel disabled:opacity-50 dark:disabled:bg-white/5" onClick={copiar} disabled={!parametrosProntos || !mensagem}>
+            <Botao tom={temTexto ? "verde" : "editar"} className="px-3 disabled:bg-morar-panel disabled:opacity-50 dark:disabled:bg-white/5" onClick={enviar} disabled={!parametrosProntos || !temTexto || envio === "gravando"}>
+              <Send size={14} /> {envio === "gravando" ? "Registrando…" : "Mensagem Enviada"}
+            </Botao>
+            <Botao tom="editar" className="px-3 disabled:opacity-50" onClick={copiar} disabled={!parametrosProntos || !temTexto}>
               <Copy size={14} /> Copiar Mensagem
             </Botao>
             {iaDisponivel && (
-              <Botao tom={daIA ? "editar" : "verde"} className="px-3" onClick={() => gerar(false)} disabled={gerando || !parametrosProntos}>
+              <Botao tom={temTexto ? "editar" : "verde"} className="px-3" onClick={() => gerar(false)} disabled={gerando || !parametrosProntos}>
                 <Sparkles size={14} /> {gerando ? "Gerando…" : "Gerar com IA"}
               </Botao>
             )}
           </div>
+          {envio === "feito" && (
+            <p role="status" className="mt-1 text-[11px] font-semibold text-morar-primary dark:text-brand-300">
+              Copiada e registrada como enviada!
+            </p>
+          )}
           {perguntar && semMudanca && (
             <div role="status" className="mt-2 rounded-md border border-morar-divider bg-morar-soft p-2 text-xs text-ink-primary dark:border-white/10 dark:bg-white/5 dark:text-white">
               <p>Nada mudou desde a última geração: a mensagem acima continua valendo.</p>
@@ -494,6 +551,26 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
                   Gerar outra mesmo assim
                 </Botao>
               </div>
+            </div>
+          )}
+          {envios.length > 0 && (
+            <div className="mt-2">
+              <Recolhivel titulo={`Histórico de Mensagens Enviadas (${envios.length})`}>
+                <ol className="flex max-h-96 flex-col gap-2 overflow-y-auto">
+                  {envios.map((m) => (
+                    <li key={m.id} className="rounded-md bg-morar-panel p-2 text-xs dark:bg-white/5">
+                      <p className="break-words text-[11px] text-ink-muted">
+                        {quando(m.enviadoEm)} • {m.enviadoPorNome || "Sem nome"} • etapa {m.etapa.codigo}
+                        {m.etapa.nome && ` - ${m.etapa.nome}`}
+                      </p>
+                      <p className="whitespace-pre-wrap break-words text-ink-primary dark:text-white/90">{m.texto}</p>
+                      <button type="button" className="mt-1 text-[11px] font-semibold text-morar-primary underline dark:text-brand-300" onClick={async () => (await copiarTexto(m.texto)) && avisar("Mensagem copiada.", 3000, "info")}>
+                        Copiar novamente
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              </Recolhivel>
             </div>
           )}
         </section>

@@ -18,7 +18,7 @@ export interface LoteImportacao {
 export interface ResumoExclusao {
   removidas: number;
   restauradas: number;
-  /** Só existiam pelo lote, mas ficaram porque têm notas. */
+  /** Só existiam pelo lote, mas ficaram porque têm notas ou mensagens enviadas. */
   preservadas: number;
   /** Estavam aguardando e voltaram para a fila ativa. */
   retornadas: number;
@@ -84,8 +84,9 @@ export type Reversao =
 export function reverterPasta(pasta: PastaOperacional, importId: string): Reversao | null {
   const historico = pasta.historicoImportacoes.filter((h) => h.importId !== importId);
   if (historico.length === pasta.historicoImportacoes.length) return null;
-  // Card com nota de colaboradora só é apagado se o administrador o marcar (ver `excluirLote`).
-  if (!historico.length) return { tipo: pasta.notasOperacionais?.length ? "preservar" : "remover" };
+  // Card com nota de colaboradora só é apagado se o administrador o marcar (ver `excluirLote`); com
+  // mensagem enviada, o histórico dela também fica.
+  if (!historico.length) return { tipo: pasta.notasOperacionais?.length || pasta.mensagensEnviadas?.length ? "preservar" : "remover" };
 
   const emOrdem = [...historico].sort((a, b) => a.dataHora.localeCompare(b.dataHora));
   // `estadoBase` é a foto de antes do primeiro lote, das pastas importadas antes de existirem lotes.

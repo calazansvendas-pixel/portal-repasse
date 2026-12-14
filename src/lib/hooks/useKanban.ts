@@ -176,6 +176,8 @@ export function useKanban() {
     chamar(`/${id}/mensagem`, "PUT", copia).catch(() => {});
   };
 
+  const registrarEnvio = (id: string, texto: string) => gravar(`/${id}/mensagem`, "PATCH", { texto });
+
   /** Grava e relê o quadro. Devolve a mensagem de erro, se houver. */
   async function gravar(caminho: string, method: string, corpo?: object): Promise<string | null> {
     try {
@@ -209,5 +211,5 @@ export function useKanban() {
     onRetomar: (id: string) => gravar(`/alertas/${id}/aguardando`, "DELETE"),
   };
 
-  return { lote, dados, erro, preparando, recarregar, baixar, gerarComIA, registrarCopia, adicionarNota, aguardar, retomar, concluir, reabrir, adicionarItem, removerItem };
+  return { lote, dados, erro, preparando, recarregar, baixar, gerarComIA, registrarCopia, registrarEnvio, adicionarNota, aguardar, retomar, concluir, reabrir, adicionarItem, removerItem };
 }

@@ -45,3 +45,19 @@ export const ROLE_LABEL: Record<Role, string> = {
   corretor: "Corretor",
 };
 
+/** Limite do texto registrado: acima disso o envio é recusado, nunca cortado. */
+export const LIMITE_MENSAGEM = 8000;
+
+/** Uma mensagem que alguém marcou como enviada ao corretor. Só com acréscimo: nada é editado. */
+export interface MensagemEnviada {
+  id: string;
+  /** O texto exato da caixa no momento do clique, com as edições feitas à mão. */
+  texto: string;
+  enviadoPorUid: string;
+  enviadoPorNome: string;
+  /** Data e hora em ISO. */
+  enviadoEm: string;
+  etapa: { codigo: string; nome: string };
+  imobiliaria: string;
+  cliente: string;
+}

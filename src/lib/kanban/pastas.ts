@@ -10,6 +10,7 @@ import type { ItemEspecifico } from "@/lib/kanban/documentos";
 import { exigenciasDaObservacao } from "@/lib/kanban/exigencias";
 import { ETAPAS_ENCERRADAS, estadoDoPrompt, orientacaoProibida, primeiroNome, situacaoDaEntrada, variante, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
 import type { EstadoPasta } from "@/lib/kanban/lotes";
+import type { MensagemEnviada } from "@/lib/types";
 import type { Conclusao } from "@/lib/kanban/situacao";
 import type { MotivoRetorno, NotaOperacional, StatusOperacional } from "@/lib/kanban/espera";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
@@ -70,6 +71,8 @@ export interface PastaOperacional extends LinhaImportada {
   conclusao?: Conclusao;
   /** A última mensagem que alguém copiou para enviar. */
   ultimaMensagem?: { texto: string; porNome: string; em: string; etapaCodigo: string; etapaDesde: string };
+  /** Tudo o que foi marcado como enviado ao corretor. A importação não sobrescreve. */
+  mensagensEnviadas?: MensagemEnviada[];
   /** Ciclo de recobrança por dias parados já disparado; só vale para a mesma entrada e a mesma meta. */
   alertaDias?: { etapaDesde: string; ciclo: number; meta: number; em: string };
   /** Último retorno à fila, para destacar o card. */

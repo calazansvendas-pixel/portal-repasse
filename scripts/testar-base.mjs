@@ -1181,7 +1181,7 @@ conferir("Gerar com IA é a ação principal enquanto está em branco", botao(va
 conferir("o card mostra só documentos e o item avulso", !/Conferir cadastro no Portal|Conferir os documentos anexados|cobrar virada/.test(vazio) && vazio.includes("Item só deste card") && vazio.includes(`Checklist (0/${todos.length})`));
 conferir("Concluir ação usa o tom suave", botao(vazio, "Concluir ação").includes("bg-morar-tint") && !botao(vazio, "Concluir ação").includes("btn-primary"));
 const cheio = tela({ ...lido(), mensagemSugeridaIA: "Olá! Mensagem pronta." });
-conferir("com mensagem, Copiar fica habilitado", cheio.includes("Olá! Mensagem pronta.") && !/\sdisabled=""/.test(botao(cheio, "Copiar Mensagem")) && botao(cheio, "Copiar Mensagem").includes("bg-morar-primary"));
+conferir("com mensagem, Mensagem Enviada é o destaque e Copiar fica habilitado", cheio.includes("Olá! Mensagem pronta.") && !/\sdisabled=""/.test(botao(cheio, "Copiar Mensagem")) && !/\sdisabled=""/.test(botao(cheio, "Mensagem Enviada")) && botao(cheio, "Mensagem Enviada").includes("bg-morar-primary"));
 conferir("sem IA no ambiente, o campo traz o texto das regras", !/\sdisabled=""/.test(botao(tela(semMensagem, { iaDisponivel: false }), "Copiar Mensagem")));
 }
 
@@ -1595,6 +1595,36 @@ conferir("resumo do WhatsApp usa negrito e o completo traz as fichas", textoWhat
   conferir("{imobiliaria} e variações saem com o nome da imobiliária, sem chaves", texto.startsWith("Olá! Cordeiro Imóveis, cadastro de Ana. Cordeiro Imóveis / Cordeiro Imóveis / Cordeiro Imóveis") && !/[{}]/.test(texto));
   conferir("a coluna Imobiliária vale mais que o corretor; sem nenhum, parceiro", nomeDaImobiliaria({ imobiliaria: "MGF Negócios", corretor: "Zé · Outra" }) === "MGF Negócios" && nomeDaImobiliaria({ corretor: "Zé · OUTRA CASA" }) === "Outra Casa" && nomeDaImobiliaria({ corretor: "" }) === "parceiro");
   conferir("mensagem já salva com a chave crua é preenchida na exibição", preencherPasta("Olá! {imobiliária}, {cliente} ({empreendimento}, {unidade})", pasta) === "Olá! Cordeiro Imóveis, Ana (Vista, 101)");
+}
+
+{
+  const { registrarMensagemEnviada, concluirAcao } = lib("server/operacao");
+  const { importarPastas, excluirLote, idDaPasta } = lib("server/pastas");
+  const autora = { uid: "u9", nome: "Catharina" };
+  const db = bancoDaFila();
+  const linha = { ...base, cliente: "Dora Envio", numero: "888", etapa: "0.01", observacao: "", motivo: "", dataEtapa: null, corretor: "Zé · CASA NOVA", imobiliaria: "" };
+  const id = idDaPasta(linha);
+  const card = () => db.docs.get(`pastas_operacionais/${id}`);
+  const { importId } = await importarPastas(db, [linha], "a.xlsx", autora, "2026-12-01T12:00:00.000Z");
+  const texto = "  Olá, {cliente}!\nLinha editada à mão.\n\n* rodapé ";
+  const um = await registrarMensagemEnviada(db, id, texto, autora, "2026-12-02T12:00:00.000Z");
+  conferir(
+    "mensagem enviada grava texto exato, autor, data, etapa, imobiliária e cliente",
+    card().mensagensEnviadas.length === 1 && card().mensagensEnviadas[0].texto === texto && um.enviadoPorUid === "u9" && um.enviadoPorNome === "Catharina" &&
+      um.enviadoEm === "2026-12-02T12:00:00.000Z" && um.etapa.codigo === "0.01" && um.etapa.nome === "Inclusão da pasta" && um.imobiliaria === "Casa Nova" && um.cliente === "Dora Envio" && !!um.id && card().ultimaMensagem.texto === texto
+  );
+  const evento = [...db.docs.values()].find((d) => d.tipoEvento === "MENSAGEM_ENVIADA");
+  conferir("auditoria guarda o envio com o texto integral", evento?.detalhes.texto === texto && evento.detalhes.mensagemId === um.id && evento.autorNome === "Catharina");
+  await registrarMensagemEnviada(db, id, "Segunda", autora, "2026-12-03T12:00:00.000Z");
+  await concluirAcao(db, id, "", autora, "2026-12-03T13:00:00.000Z");
+  await importarPastas(db, [{ ...linha, etapa: "0.07", observacao: "Novidade" }], "b.xlsx", autora, "2026-12-04T12:00:00.000Z");
+  conferir("reimportação mantém o histórico de envios intacto", card().etapa === "0.07" && card().mensagensEnviadas.map((m) => m.texto).join("|") === `${texto}|Segunda` && card().mensagensEnviadas[0].etapa.codigo === "0.01");
+  conferir("envio em pasta que não existe não grava", (await registrarMensagemEnviada(db, "0".repeat(40), "x", autora)) === null);
+  const so = bancoDaFila();
+  const lote = await importarPastas(so, [linha], "a.xlsx", autora, "2026-12-01T12:00:00.000Z");
+  await registrarMensagemEnviada(so, id, "Enviada", autora, "2026-12-02T12:00:00.000Z");
+  await excluirLote(so, lote.importId, autora);
+  conferir("excluir o lote não apaga card com mensagem enviada", so.docs.get(`pastas_operacionais/${id}`)?.mensagensEnviadas.length === 1);
 }
 
 console.log(falhas ? `${falhas} FALHA(S) de ${total}` : `TUDO OK (${total} verificações)`);

@@ -49,7 +49,7 @@ export function HistoricoImportacoes({ versao, bloqueado, onExcluido }: { versao
       const { removidas, restauradas, preservadas, retornadas, protegidas } = await excluir(alvo.importId, selecionadas);
       const partes = [
         `Importação excluída: ${plural(removidas, "card removido", "cards removidos")} e ${plural(restauradas, "card restaurado", "cards restaurados")} ao estado anterior.`,
-        preservadas && `${plural(preservadas, "card mantido por ter notas", "cards mantidos por terem notas")}.`,
+        preservadas && `${plural(preservadas, "card mantido por ter notas ou mensagens", "cards mantidos por terem notas ou mensagens")}.`,
         retornadas && `${plural(retornadas, "card voltou", "cards voltaram")} de Aguardando para a fila.`,
         protegidas && `${plural(protegidas, "card marcado foi mantido", "cards marcados foram mantidos")}: ganhou nota nova durante a conferência.`,
       ];
@@ -125,7 +125,7 @@ export function HistoricoImportacoes({ versao, bloqueado, onExcluido }: { versao
                   <strong className="text-ink-primary dark:text-white">{plural(comNotas.length, "card com anotações", "cards com anotações")}.</strong>{" "}
                   {podeApagar
                     ? "Marque só os que devem ser excluídos definitivamente, junto com as notas. Os desmarcados são mantidos."
-                    : "Serão mantidos protegidos automaticamente, com as notas preservadas; os que vieram de outra planilha voltam à etapa do lote anterior. Só Dono ou Administrador podem excluí-los."}
+                    : "Serão mantidos protegidos automaticamente, com as notas e mensagens enviadas preservadas; os que vieram de outra planilha voltam à etapa do lote anterior. Só Dono ou Administrador podem excluí-los."}
                 </p>
                 <ul className="divide-y divide-morar-divider dark:divide-white/10">
                   {comNotas.map((p) => (

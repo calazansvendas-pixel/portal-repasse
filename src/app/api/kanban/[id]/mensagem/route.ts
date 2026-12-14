@@ -5,8 +5,9 @@ import { COLECAO_PASTAS, type PastaOperacional } from "@/lib/kanban/pastas";
 import { registrarEventos } from "@/lib/server/auditoria";
 import { carregarContexto, gerarParaCard, type OpcoesDeGeracao } from "@/lib/server/iaCards";
 import { autorizarKanban } from "@/lib/server/kanban";
-import { guardarMensagemCopiada } from "@/lib/server/operacao";
+import { guardarMensagemCopiada, registrarMensagemEnviada } from "@/lib/server/operacao";
 import { respostaDeErro } from "@/lib/server/usuarios";
+import { LIMITE_MENSAGEM } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -59,5 +60,22 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.json({ ok: true });
   } catch (error) {
     return respostaDeErro("kanban/mensagem/PUT", error);
+  }
+}
+
+/** "Mensagem Enviada": registra o texto exato no histórico da pasta e na auditoria. */
+export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const auth = await autorizarKanban(req);
+    if (auth instanceof NextResponse) return auth;
+    if (!/^[a-f0-9]{40}$/.test(params.id)) return NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
+    const corpo = (await req.json().catch(() => null)) as { texto?: unknown } | null;
+    const texto = typeof corpo?.texto === "string" ? corpo.texto : "";
+    if (!texto.trim()) return NextResponse.json({ erro: "A mensagem está vazia." }, { status: 400 });
+    if (texto.length > LIMITE_MENSAGEM) return NextResponse.json({ erro: `A mensagem passa de ${LIMITE_MENSAGEM} caracteres.` }, { status: 400 });
+    const envio = await registrarMensagemEnviada(getAdminDb(), params.id, texto, auth);
+    return envio ? NextResponse.json({ envio }) : NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
+  } catch (error) {
+    return respostaDeErro("kanban/mensagem/PATCH", error);
   }
 }
