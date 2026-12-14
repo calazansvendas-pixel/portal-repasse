@@ -2,14 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth/AuthContext";
-import type { Regra } from "@/lib/etapas/regras";
+import { sincronizarEtapas, type Regra } from "@/lib/etapas/regras";
 import type { ChecklistDoCard } from "@/lib/kanban/checklist";
 import type { Feriado } from "@/lib/kanban/feriados";
+import type { EstadoDoAlerta } from "@/lib/kanban/loteVolume";
 import type { LoteImportacao, PastaComNotas, ResumoExclusao, Selecionada } from "@/lib/kanban/lotes";
 import type { PastaOperacional } from "@/lib/kanban/pastas";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
 import { prepararCards } from "@/lib/hooks/prepararCards";
-import type { Geracao } from "@/lib/server/iaCards";
+import type { Geracao, GeracaoDoLote } from "@/lib/server/iaCards";
 import type { ItemPrevia, ResumoImportacao } from "@/lib/server/pastas";
 
 export interface DadosKanban {
@@ -18,6 +19,8 @@ export interface DadosKanban {
   feriados: Feriado[];
   empreendimentos: { nome: string; praca: string }[];
   iaDisponivel: boolean;
+  /** Espera e mensagem dos cards resumo de lote, pelo id do card de regra. */
+  estadosLote: Record<string, EstadoDoAlerta>;
 }
 
 const mensagemDe = (e: unknown) => (e instanceof Error ? e.message : "Não foi possível concluir.");
@@ -45,8 +48,8 @@ function useChamarKanban() {
 /** Tela "Importar Planilha": confere (sem gravar) e depois grava. */
 export function useImportacao() {
   const chamar = useChamarKanban();
-  const conferir = async (nomeArquivo: string, linhas: LinhaImportada[]): Promise<ItemPrevia[]> =>
-    (await chamar("/previa", "POST", { nomeArquivo, linhas })).itens;
+  const conferir = async (nomeArquivo: string, linhas: LinhaImportada[]): Promise<{ itens: ItemPrevia[]; etapasNovas: string[] }> =>
+    chamar("/previa", "POST", { nomeArquivo, linhas });
   const importar = async (nomeArquivo: string, linhas: LinhaImportada[]): Promise<ResumoImportacao> =>
     (await chamar("", "POST", { nomeArquivo, linhas })).resumo;
   const preparar = (ids: string[], andamento: (preparadas: number) => void) => prepararCards(chamar, ids, andamento);
@@ -96,7 +99,9 @@ export function useKanban() {
 
   const recarregar = useCallback(async () => {
     try {
-      setDados(await chamar("", "GET"));
+      const json: DadosKanban = await chamar("", "GET");
+      sincronizarEtapas(json.regras, json.pastas.map((p) => p.etapa));
+      setDados(json);
       setErro(null);
       jaCarregou.current = true;
     } catch (e) {
@@ -123,16 +128,6 @@ export function useKanban() {
       recarregar();
     }).finally(() => setPreparando(0));
   }, [dados, chamar, recarregar]);
-
-  /** Devolve a mensagem de erro, se houver. */
-  async function marcar(id: string, etapa: string, marcados: string[]): Promise<string | null> {
-    try {
-      await chamar(`/${id}`, "PATCH", { etapa, marcados });
-      return null;
-    } catch (e) {
-      return mensagemDe(e);
-    }
-  }
 
   /** Devolve a mensagem de erro, se houver. */
   async function baixar(id: string, documento: string, marcado: boolean): Promise<string | null> {
@@ -169,5 +164,19 @@ export function useKanban() {
   const adicionarItem = (id: string, texto: string) => gravar(`/${id}/itens`, "POST", { texto });
   const removerItem = (id: string, item: string) => gravar(`/${id}/itens`, "DELETE", { item });
 
-  return { dados, erro, preparando, recarregar, marcar, baixar, gerarComIA, registrarCopia, adicionarNota, aguardar, retomar, adicionarItem, removerItem };
+  const lote = {
+    onGerar: async (id: string): Promise<GeracaoDoLote> => {
+      const texto: GeracaoDoLote = await chamar(`/alertas/${id}/mensagem`, "POST");
+      // Mantém a mensagem se o card for remontado pelo filtro.
+      if (texto.origem === "ia") {
+        setDados((d) => d && { ...d, estadosLote: { ...d.estadosLote, [id]: { ...d.estadosLote[id], mensagem: texto.mensagem, mensagemHash: texto.hash } } });
+      }
+      return texto;
+    },
+    onCopiar: (id: string, origem: "ia" | "regras") => void chamar(`/alertas/${id}/mensagem`, "PUT", { origem }).catch(() => {}),
+    onAguardar: (id: string, motivo: string) => gravar(`/alertas/${id}/aguardando`, "POST", { motivo }),
+    onRetomar: (id: string) => gravar(`/alertas/${id}/aguardando`, "DELETE"),
+  };
+
+  return { lote, dados, erro, preparando, recarregar, baixar, gerarComIA, registrarCopia, adicionarNota, aguardar, retomar, adicionarItem, removerItem };
 }

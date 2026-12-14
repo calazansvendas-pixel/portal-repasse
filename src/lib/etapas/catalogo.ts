@@ -1,4 +1,4 @@
-// Política oficial das 26 etapas: cargo, prazo, destino, ação e checklist de cada uma.
+// Política oficial das etapas (27, desde a inclusão da 2.04; o nome "26 etapas" ficou): cargo, prazo, destino, ação e checklist de cada uma.
 // O que o gestor edita no Painel de Controle é gravado por cima disto. Módulo puro.
 
 export type CargoRegra = "assistente" | "analista" | "coordenador" | "gerencia";
@@ -37,7 +37,7 @@ const CONFERIR_CAIXA = "Conferir Portal × Simulação Caixa";
 const FAIXA_4 = "Gatilho Faixa 3 → Faixa 4: avaliação abaixo de R$ 400 mil e renda de R$ 5 mil a R$ 9,6 mil — avisar sobre reavaliação se vender na Faixa 4";
 const ALERTA_25 = "Alerta de 25 dias (regra dos 30 dias)";
 
-export const ETAPAS_26: Etapa[] = [
+const ETAPAS_BASE: Etapa[] = [
   e("0.01", "Inclusão da pasta", 5, ["0.99"], "3.99",
     "Conferir cadastro e documentos no Portal. Se já inseriu tudo, virar para 0.99; se faltar, ligar cobrando os itens literais e a virada para 0.99.",
     ["Conferir cadastro no Portal", "Conferir os documentos anexados", "Virar a pasta para 0.99 / cobrar virada"]),
@@ -60,6 +60,9 @@ export const ETAPAS_26: Etapa[] = [
   e("1.17", "Documentação incompleta", 5, ["0.99"], "3.99",
     "Ligar cobrando os itens literais da Observação e a virada para 0.99.",
     ["Conferir os itens pendentes", "Virar a pasta para 0.99 / cobrar virada"]),
+  e("2.04", "Análise de crédito na agência", 3, ["2.05", "3.10"], "3.99",
+    "Acompanhar a análise de crédito na agência da Caixa junto ao correspondente e ao gerente, tratar o que a agência pedir e manter o corretor posicionado. Nunca antecipar aprovação.",
+    ["Confirmar o envio à agência da Caixa", "Acompanhar com o correspondente / gerente", "Posicionar o corretor"], "analista"),
   e("2.05", "Crédito Aprovado", 5, ["3.07"], "0.15",
     "Conferir Portal × Simulação Caixa e ligar acompanhando o fluxo e a virada para 3.07.\n\n" + `${FAIXA_4}. ${ALERTA_25}.`,
     [CONFERIR_CAIXA, "Alinhar o fluxo", "Virar a pasta para 3.07 / cobrar virada"]),
@@ -119,6 +122,59 @@ export const ETAPAS_26: Etapa[] = [
     ["Confirmar zero pendências", "Concluir a pasta"]),
 ];
 
-const POR_CODIGO = new Map(ETAPAS_26.map((x) => [x.codigo, x]));
+// Etapas novas chegam pelas planilhas e ficam gravadas na própria regra (`nomeEtapa`). O catálogo em
+// uso é a base acima mais elas; servidor e tela o recarregam a partir das regras lidas.
+
+export interface EtapaExtra {
+  codigo: string;
+  /** Sem o código: "Análise de crédito na agência". */
+  nome: string;
+}
+
+export const CODIGO_DE_ETAPA = /^\d{1,2}\.\d{2,3}$/;
+export const PRAZO_ETAPA_NOVA = 3;
+
+const BASE = new Map(ETAPAS_BASE.map((x) => [x.codigo, x]));
+export const etapaDaBase = (codigo: string) => BASE.has(codigo);
+
+/** Ordem natural: 2.05, 2.051, 2.06, …, 10.01. */
+export function compararCodigos(a: string, b: string): number {
+  const [grupoA, itemA = ""] = a.split(".");
+  const [grupoB, itemB = ""] = b.split(".");
+  return Number(grupoA) - Number(grupoB) || (itemA < itemB ? -1 : itemA > itemB ? 1 : 0);
+}
+
+/** O catálogo em uso, sempre na ordem dos códigos. */
+export const ETAPAS_26: Etapa[] = [...ETAPAS_BASE];
+const POR_CODIGO = new Map(BASE);
+
+/** 0.xx, 4.xx e 5.xx são do Assistente; os demais, do Analista. */
+const cargoDoGrupo = (codigo: string): CargoRegra => (["0", "4", "5"].includes(codigo.split(".")[0]) ? "assistente" : "analista");
+
+/** A definição padrão de uma etapa que não está na base. */
+export function etapaNova(codigo: string, nome: string): Etapa {
+  const proxima = ETAPAS_26.find((x) => compararCodigos(x.codigo, codigo) > 0)?.codigo;
+  return e(codigo, nome, PRAZO_ETAPA_NOVA, proxima ? [proxima] : [], "3.99",
+    `Conferir o andamento da etapa ${codigo} - ${nome} no Portal de Repasse, validar as pendências registradas na observação e alinhar os próximos passos com o corretor.`,
+    ["Conferir o andamento no Portal de Repasse", "Validar as pendências da observação", "Alinhar os próximos passos com o corretor"],
+    cargoDoGrupo(codigo));
+}
+
+/** Troca as etapas novas em uso. Código que já existe na base é ignorado: a base vence. */
+export function redefinirEtapas(extras: EtapaExtra[]): void {
+  const novas = new Map(extras.filter((x) => !BASE.has(x.codigo) && CODIGO_DE_ETAPA.test(x.codigo) && x.nome).map((x) => [x.codigo, x.nome]));
+  const todas = [...ETAPAS_BASE, ...[...novas].map(([codigo, nome]) => e(codigo, nome, null, [], "", "", []))];
+  ETAPAS_26.splice(0, ETAPAS_26.length, ...todas.sort((a, b) => compararCodigos(a.codigo, b.codigo)));
+  // Só com a lista inteira em ordem dá para saber qual é a próxima de cada uma.
+  ETAPAS_26.forEach((x, i) => {
+    if (novas.has(x.codigo)) ETAPAS_26[i] = etapaNova(x.codigo, x.nome);
+  });
+  POR_CODIGO.clear();
+  for (const x of ETAPAS_26) POR_CODIGO.set(x.codigo, x);
+}
+
+/** Acrescenta às que já estão em uso. */
+export const registrarEtapas = (extras: EtapaExtra[]) => redefinirEtapas([...ETAPAS_26.filter((x) => !BASE.has(x.codigo)), ...extras]);
+
 export const etapaDoCatalogo = (codigo: string): Etapa | undefined => POR_CODIGO.get(codigo);
 export const rotuloDaEtapa = (codigo: string) => `${codigo} - ${POR_CODIGO.get(codigo)?.nome ?? "Etapa"}`;

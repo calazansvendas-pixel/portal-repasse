@@ -4,6 +4,8 @@ import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
 import { FERIADOS_PADRAO } from "@/lib/kanban/feriados";
 import { lerFeriados } from "@/lib/server/feriados";
 import { listarRegras } from "@/lib/server/etapas";
+import { dispararPorDias } from "@/lib/server/gatilhoDias";
+import { encerrarLotesDentroDoLimite, lerEstados } from "@/lib/server/lotesVolume";
 import { iaConfigurada } from "@/lib/server/ia";
 import { autorizarKanban, lerPlanilhaEnviada } from "@/lib/server/kanban";
 import { retornarVencidas } from "@/lib/server/operacao";
@@ -28,12 +30,26 @@ export async function GET(req: NextRequest) {
         return FERIADOS_PADRAO;
       }),
     ]);
+    // O estado dos cards de lote não pode impedir a fila de abrir.
+    const estadosLote = await lerEstados(db)
+      .then((estados) => encerrarLotesDentroDoLimite(db, pastas, estados))
+      .catch((e) => {
+        console.error("[kanban/GET] alertas de lote:", e);
+        return {};
+      });
+    // Uma falha ao devolver as vencidas não pode impedir a fila de abrir (a tela já as mostra como ativas).
+    const retornadas = await retornarVencidas(db, pastas).catch((e) => {
+      console.error("[kanban/GET] retorno das vencidas:", e);
+      return pastas;
+    });
+    // Não há agendador: os dias parados são conferidos quando alguém abre a fila.
+    const atuais = await dispararPorDias(db, retornadas).catch((e) => {
+      console.error("[kanban/GET] alerta de dias:", e);
+      return retornadas;
+    });
     return NextResponse.json({
-      // Uma falha ao devolver as vencidas não pode impedir a fila de abrir (a tela já as mostra como ativas).
-      pastas: await retornarVencidas(db, pastas).catch((e) => {
-        console.error("[kanban/GET] retorno das vencidas:", e);
-        return pastas;
-      }),
+      estadosLote,
+      pastas: atuais,
       regras,
       feriados,
       empreendimentos: empreendimentos.map((e) => ({ nome: e.nome, praca: e.praca })),

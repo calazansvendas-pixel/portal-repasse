@@ -3,26 +3,31 @@ import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { checklistDoCard } from "@/lib/kanban/checklist";
 import { chave, documentosDaPasta, idDoExtra, type ItemEspecifico } from "@/lib/kanban/documentos";
 import { emEspera } from "@/lib/kanban/espera";
+import { datasDosFeriados, FERIADOS_PADRAO } from "@/lib/kanban/feriados";
+import { diasUteisEntre } from "@/lib/kanban/diasUteis";
+import { COLECAO_ALERTAS, mensagemDoLote, temCardIndividual, type AlertaDeLote } from "@/lib/kanban/loteVolume";
+import { lerFeriados } from "@/lib/server/feriados";
 import { cita } from "@/lib/kanban/exigencias";
-import { TENTATIVAS_IA, decidirIA, hashConteudo, modoAutomatico, type IaMeta } from "@/lib/kanban/iaCard";
-import { COLECAO_PASTAS, distribuir, estadoDaMensagem, mensagemDaPasta, resumoDaLinhaDoTempo, type PastaOperacional } from "@/lib/kanban/pastas";
+import { FORMATO_DA_ACAO, TENTATIVAS_IA, decidirIA, hashConteudo, modoAutomatico, type IaMeta } from "@/lib/kanban/iaCard";
+import { COLECAO_PASTAS, alertaDeDias, distribuir, estadoDaMensagem, mensagemDaPasta, resumoDaLinhaDoTempo, type PastaOperacional } from "@/lib/kanban/pastas";
 import { DOC_PARAMETROS, lerParametros } from "@/lib/parametros";
-import { registrarEventos, type Autor } from "@/lib/server/auditoria";
+import type { Autor } from "@/lib/server/auditoria";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
 import { listarRegras } from "@/lib/server/etapas";
-import { gerarComIA, type TextoDaPasta } from "@/lib/server/ia";
+import { gerarComIA, gerarTextoDoLote, type TextoDaPasta } from "@/lib/server/ia";
 
 /** Chamadas simultâneas à IA. */
 const EM_PARALELO = 3;
 const RESERVA_MS = 90_000;
 
 export async function carregarContexto(db: Firestore) {
-  const [regras, empreendimentos, parametros] = await Promise.all([
+  const [regras, empreendimentos, parametros, feriados] = await Promise.all([
     listarRegras(db),
     listarEmpreendimentos(db),
     db.collection("configuracoes").doc(DOC_PARAMETROS).get(),
+    lerFeriados(db).catch(() => FERIADOS_PADRAO),
   ]);
-  return { regras, empreendimentos, parametros: lerParametros(parametros.data()) };
+  return { regras, empreendimentos, parametros: lerParametros(parametros.data()), feriados };
 }
 
 type Contexto = Awaited<ReturnType<typeof carregarContexto>>;
@@ -42,6 +47,8 @@ export interface OpcoesDeGeracao {
   tela?: Parameters<typeof checklistDoCard>[1];
   forcar?: boolean;
   importId?: string;
+  /** Preparo da importação: "Ação a seguir", resumo e itens, sem mensagem ao corretor. */
+  somenteAcao?: boolean;
 }
 
 /** O que a IA apontou e o checklist do card ainda não tem. */
@@ -65,7 +72,11 @@ export async function gerarParaCard(
   gerar: typeof gerarComIA = gerarComIA,
   agora = new Date().toISOString()
 ): Promise<Geracao> {
-  const { regra } = distribuir(pasta, contexto.regras, contexto.empreendimentos);
+  const { regra, praca, responsavel } = distribuir(pasta, contexto.regras, contexto.empreendimentos);
+  const meta = alertaDeDias(pasta, regra);
+  const tempoParado = meta
+    ? { diasUteisNaEtapa: diasUteisEntre(pasta.etapaDesde, new Date(agora), datasDosFeriados(contexto.feriados ?? [], praca)), meta }
+    : undefined;
   const modo = opcoes.modo ?? modoAutomatico(pasta);
   const falouPorTelefone = opcoes.falouPorTelefone === true;
   const checklist = checklistDoCard(pasta, opcoes.tela);
@@ -78,7 +89,8 @@ export async function gerarParaCard(
       falouPorTelefone,
     });
 
-  if (!opcoes.forcar && pasta.mensagemSugeridaIA && pasta.iaMeta?.hash === hash && pasta.iaMeta.estado === estadoCom([])) {
+  const somenteAcao = opcoes.somenteAcao === true;
+  if (!somenteAcao && !opcoes.forcar && pasta.mensagemSugeridaIA && pasta.iaMeta?.hash === hash && pasta.iaMeta.formato === FORMATO_DA_ACAO && pasta.iaMeta.estado === estadoCom([])) {
     return {
       mensagem: pasta.mensagemSugeridaIA,
       resumo: pasta.iaMeta.resumo,
@@ -97,6 +109,9 @@ export async function gerarParaCard(
   };
   const texto = await gerar(pasta, regra, falouPorTelefone, reserva, {
     checklist,
+    responsavel,
+    somenteAcao,
+    tempoParado,
     // Na 3.07 com ajuste, a pasta volta para a própria 3.07, não segue adiante.
     ...(pasta.etapa === "3.07" && modo === "ajuste" ? { proximaEtapa: "3.07" } : {}),
     // Para a IA, o modelo vai sem as listas: ela recebe o checklist e a observação à parte.
@@ -105,20 +120,21 @@ export async function gerarParaCard(
   if (texto.origem !== "ia") return texto;
 
   const novos = itensNovos(pasta, texto.documentos ?? [], agora, opcoes.importId);
-  const meta: IaMeta = { hash, estado: estadoCom(novos.map((n) => n.texto)), modo, falouPorTelefone, geradaEm: agora, resumo: texto.resumo };
+  const iaMeta: IaMeta = { hash, estado: estadoCom(novos.map((n) => n.texto)), modo, falouPorTelefone, geradaEm: agora, resumo: texto.resumo, formato: FORMATO_DA_ACAO };
   await db
     .collection(COLECAO_PASTAS)
     .doc(pasta.id)
     .update({
-      mensagemSugeridaIA: texto.mensagem,
+      // Mensagem de um conteúdo anterior não fica no card.
+      mensagemSugeridaIA: somenteAcao ? FieldValue.delete() : texto.mensagem,
       orientacaoIA: texto.orientacao ?? [],
-      iaMeta: meta,
+      iaMeta,
       iaPendente: FieldValue.delete(),
       iaFalhou: FieldValue.delete(),
       // Só acrescenta: o que já existe (e está marcado) não muda.
       ...(novos.length ? { documentosEspecificos: FieldValue.arrayUnion(...novos) } : {}),
     });
-  return { ...texto, meta, itens: [...(pasta.documentosEspecificos ?? []), ...novos] };
+  return { ...texto, mensagem: somenteAcao ? "" : texto.mensagem, meta: iaMeta, itens: [...(pasta.documentosEspecificos ?? []), ...novos] };
 }
 
 export interface ResultadoDaFila {
@@ -129,7 +145,7 @@ export interface ResultadoDaFila {
   limite: boolean;
 }
 
-/** Processa os cards marcados pela importação. Falha nunca derruba o lote: o card fica com as regras. */
+/** Prepara os cards marcados pela importação, sem mensagem. Falha nunca derruba o lote: o card fica com o texto local. */
 export async function processarFila(
   db: Firestore,
   ids: string[],
@@ -150,7 +166,9 @@ export async function processarFila(
       const pedido = atual.iaPendente;
       if (!pedido || (pedido.reservadoAte && pedido.reservadoAte > agora().toISOString())) return null;
       // Entre a importação e agora a pasta pode ter saído da fila ativa, ou já ter sido gerada à mão.
-      if (decidirIA(atual, atual, emEspera(atual, agora())) !== "processar") {
+      // Pasta que ainda não tem card avulso: nada a preparar.
+      const { regra, praca } = distribuir(atual, contexto.regras, contexto.empreendimentos);
+      if (!temCardIndividual(atual, regra, praca, contexto.feriados, agora()) || decidirIA(atual, atual, emEspera(atual, agora())) !== "processar") {
         t.update(ref, { iaPendente: FieldValue.delete() });
         return null;
       }
@@ -161,14 +179,13 @@ export async function processarFila(
     const pedido = pasta.iaPendente!;
     let texto: Geracao;
     try {
-      texto = await gerarParaCard(db, pasta, contexto, { importId: pedido.importId }, gerar, agora().toISOString());
+      texto = await gerarParaCard(db, pasta, contexto, { importId: pedido.importId, somenteAcao: true }, gerar, agora().toISOString());
     } catch (erro) {
       console.error(`[ia] pasta ${id}:`, erro instanceof Error ? erro.message : erro);
       texto = { mensagem: "", resumo: [], origem: "regras" };
     }
     if (texto.origem === "ia") {
       resultado.preparadas++;
-      await registrarEventos(db, autor, [{ tipo: "MENSAGEM_GERADA", pasta, detalhes: { origem: "ia", automatico: true, modo: texto.meta!.modo } }]);
       return;
     }
     // IA ocupada não conta como tentativa: o card não tem culpa.
@@ -185,4 +202,21 @@ export async function processarFila(
   while (fila.length && !resultado.limite) await Promise.all(fila.splice(0, EM_PARALELO).map(uma));
   resultado.repetir.push(...fila);
   return resultado;
+}
+
+export interface GeracaoDoLote {
+  mensagem: string;
+  origem: "ia" | "regras";
+  hash: string;
+  limite?: boolean;
+}
+
+/** Só a pedido: a mensagem consolidada do lote, gravada no estado do card resumo. */
+export async function gerarParaLote(db: Firestore, alerta: AlertaDeLote, gerar: typeof gerarTextoDoLote = gerarTextoDoLote, agora = new Date()): Promise<GeracaoDoLote> {
+  const feriados = datasDosFeriados(await lerFeriados(db), alerta.praca);
+  const texto = await gerar(alerta);
+  const mensagem = mensagemDoLote(alerta, agora, feriados, texto.abertura, texto.fechamento);
+  if (texto.origem !== "ia") return { mensagem, origem: "regras", hash: alerta.hash, ...(texto.limite ? { limite: true } : {}) };
+  await db.collection(COLECAO_ALERTAS).doc(alerta.id).set({ mensagem, mensagemHash: alerta.hash, encerradoEm: "" }, { merge: true });
+  return { mensagem, origem: "ia", hash: alerta.hash };
 }

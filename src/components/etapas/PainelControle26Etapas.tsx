@@ -5,7 +5,7 @@ import { Plus, Search } from "lucide-react";
 import { Botao, Rotulo } from "@/components/admin/ui";
 import { CartaoRegraEtapa } from "@/components/etapas/CartaoRegraEtapa";
 import { ETAPAS_26, etapaDoCatalogo, rotuloDaEtapa } from "@/lib/etapas/catalogo";
-import { chaveNome, montarPainel, novoCard, type DadosRegra, type Regra } from "@/lib/etapas/regras";
+import { chaveNome, montarPainel, novoCard, slaDaRegra, type DadosRegra, type Regra } from "@/lib/etapas/regras";
 import { useEmpreendimentos } from "@/lib/hooks/useEmpreendimentos";
 import { useRegrasEtapas } from "@/lib/hooks/useRegrasEtapas";
 import { normalize } from "@/lib/utils/texto";
@@ -24,7 +24,7 @@ const SEM_FILTRO = { cargo: "", colaborador: "", praca: "", produto: "", etapa: 
 function passa(r: Regra, f: typeof SEM_FILTRO): boolean {
   const etapa = etapaDoCatalogo(r.codigo)!;
   // O Coordenador recebe em cópia tudo que estoura prazo, além do que é dele.
-  if (f.cargo === "coordenador" ? r.cargo !== "coordenador" && !etapa.slaDias : f.cargo && r.cargo !== f.cargo) return false;
+  if (f.cargo === "coordenador" ? r.cargo !== "coordenador" && !slaDaRegra(r) : f.cargo && r.cargo !== f.cargo) return false;
   if (f.colaborador && r.colaboradorId !== f.colaborador) return false;
   // Praça e produto mostram o que vale para a escolha: as regras dela e as gerais.
   if (f.praca && r.praca && chaveNome(r.praca) !== chaveNome(f.praca)) return false;
@@ -35,13 +35,21 @@ function passa(r: Regra, f: typeof SEM_FILTRO): boolean {
 }
 
 export function PainelControle26Etapas() {
-  const { regras, colaboradores, pracas, carregando, erro, recarregar, salvar, sugerir, remover } = useRegrasEtapas();
+  const { regras, colaboradores, pracas, carregando, erro, recarregar, salvar, remover } = useRegrasEtapas();
   const { ativos: produtos } = useEmpreendimentos();
   const [filtro, setFiltro] = useState(SEM_FILTRO);
   const mudar = (campos: Partial<typeof SEM_FILTRO>) => setFiltro((f) => ({ ...f, ...campos }));
   // Cards criados e ainda não salvos só existem na tela.
   const [novos, setNovos] = useState<Regra[]>([]);
   const [etapaDoNovo, setEtapaDoNovo] = useState("");
+  // Todos os cards nascem recolhidos.
+  const [abertos, setAbertos] = useState<ReadonlySet<string>>(new Set());
+  const alternar = (id: string) =>
+    setAbertos((atual) => {
+      const proximo = new Set(atual);
+      if (!proximo.delete(id)) proximo.add(id);
+      return proximo;
+    });
   const gravados = montarPainel(regras);
   const cards = montarPainel([...regras, ...novos.filter((n) => !regras.some((r) => r.id === n.id))]);
   // Card ainda não salvo nunca é escondido pelo filtro.
@@ -50,7 +58,10 @@ export function PainelControle26Etapas() {
 
   function criarCard(codigo: string) {
     const principal = gravados.find((r) => r.id === codigo)!;
-    setNovos((lista) => [...lista, novoCard(principal)]);
+    const novo = novoCard(principal);
+    setNovos((lista) => [...lista, novo]);
+    // Quem acabou de criar vai preencher: já nasce aberto.
+    alternar(novo.id);
   }
 
   async function salvarCard(dados: DadosRegra, id: string, versaoEsperada: string | null) {
@@ -103,7 +114,17 @@ export function PainelControle26Etapas() {
       </div>
 
       <div className="surface-card overflow-hidden">
-        <h2 className="card-header section-label">Filtros</h2>
+        <div className="card-header flex flex-wrap items-center justify-between gap-2">
+          <h2 className="section-label">Filtros</h2>
+          <div className="flex flex-wrap gap-2">
+            <Botao tom="editar" className="px-3" onClick={() => setAbertos(new Set(cards.map((r) => r.id)))}>
+              Expandir todos
+            </Botao>
+            <Botao tom="editar" className="px-3" onClick={() => setAbertos(new Set())}>
+              Recolher todos
+            </Botao>
+          </div>
+        </div>
         <div className="flex flex-col gap-3 p-4 sm:p-5">
         <div role="group" aria-label="Filtrar por cargo" className="flex flex-wrap gap-2">
           {FILTROS_DE_CARGO.map((c) => (
@@ -147,13 +168,14 @@ export function PainelControle26Etapas() {
         <div key={r.id} className={cn(!visiveis.has(r.id) && "hidden")}>
           <CartaoRegraEtapa
             regra={r}
+            aberto={abertos.has(r.id)}
+            onAlternar={() => alternar(r.id)}
             cards={gravados.filter((g) => g.codigo === r.codigo)}
             onNovoCard={criarCard}
             colaboradores={colaboradores}
             pracas={pracas}
             produtos={produtos}
             onSalvar={salvarCard}
-            onSugerir={sugerir}
             onRemover={removerCard}
             onRecarregar={recarregar}
           />

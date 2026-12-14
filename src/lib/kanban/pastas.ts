@@ -1,12 +1,13 @@
 // A pasta operacional (um card do Kanban): alertas, instrução, resumo no tempo e mensagem.
 // Módulo puro: usado pela tela, pelo servidor e pelos testes.
 import { etapaDoCatalogo, rotuloDaEtapa } from "@/lib/etapas/catalogo";
+import { gatilhos, migrarGatilhos, regraPadrao, slaDaRegra } from "@/lib/etapas/regras";
 import { MENSAGENS_CONFERIDAS, mensagensSugeridas } from "@/lib/etapas/mensagens";
 import type { Regra } from "@/lib/etapas/regras";
 import { diasUteisEntre } from "@/lib/kanban/diasUteis";
 import { documentosDaPasta, type ItemEspecifico } from "@/lib/kanban/documentos";
 import { exigenciasDaObservacao } from "@/lib/kanban/exigencias";
-import { ETAPAS_ENCERRADAS, LINHAS_DA_ACAO, estadoDoPrompt, fraseGenerica, situacaoDaEntrada, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
+import { ETAPAS_ENCERRADAS, cabeRessalva, estadoDoPrompt, orientacaoProibida, primeiroNome, situacaoDaEntrada, variante, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
 import type { EstadoPasta } from "@/lib/kanban/lotes";
 import type { MotivoRetorno, NotaOperacional, StatusOperacional } from "@/lib/kanban/espera";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
@@ -60,6 +61,8 @@ export interface PastaOperacional extends LinhaImportada {
   aguardandoPrazoEm?: string;
   aguardandoMotivo?: string;
   aguardandoPorUid?: string;
+  /** Ciclo de recobrança por dias parados já disparado; só vale para a mesma entrada e a mesma meta. */
+  alertaDias?: { etapaDesde: string; ciclo: number; meta: number; em: string };
   /** Último retorno à fila, para destacar o card. */
   retornoEm?: string;
   retornoMotivo?: MotivoRetorno;
@@ -81,11 +84,29 @@ const semImovel = (mensagens: Regra["mensagens"]) =>
 /** Ponto não pode ir em nome de campo do Firestore. */
 export const chaveChecklist = (etapa: string) => `e${etapa.replace(".", "_")}`;
 
+/** A meta de dias, quando o alerta já disparou para a entrada atual da pasta. */
+export function alertaDeDias(p: Pick<PastaOperacional, "alertaDias" | "etapaDesde">, regra: Partial<Regra>): number | null {
+  const { dias } = gatilhos(regra);
+  return dias && p.alertaDias?.etapaDesde === p.etapaDesde && p.alertaDias.meta === dias ? dias : null;
+}
+
+/** "Ação a seguir" quando quem trouxe o card foi o tempo parado. */
+export function acaoPorDias(responsavel: string, cliente: string, etapa: string, dias: number, meta: number): string {
+  const quem = primeiroNome(responsavel);
+  return `${quem ? `Oi, ${quem}!` : "Oi!"} A pasta de ${primeiroNome(cliente)} já completou ${dias} ${dias === 1 ? "dia útil" : "dias úteis"} na etapa ${etapa} (meta: ${meta}d). Vale cobrar o correspondente ou o corretor agora para ela andar.`;
+}
+
 /** Regra que vale para a pasta, a praça dela e quem cuida. */
 export function distribuir(pasta: PastaOperacional, regras: Regra[], empreendimentos: { nome: string; praca: string }[]) {
   const praca = pracaDaPasta(pasta.empreendimento, pasta.praca, empreendimentos);
   // A praça já está resolvida: o roteador não precisa consultar o catálogo de novo.
-  const { regra } = rotearPasta(regras, { etapa: pasta.etapa, produto: pasta.empreendimento, praca })!;
+  // Pasta numa etapa sem cadastro segue o padrão, em vez de derrubar a fila.
+  let regra = rotearPasta(regras, { etapa: pasta.etapa, produto: pasta.empreendimento, praca })?.regra ?? regraPadrao(pasta.etapa);
+  // Disparado o alerta de dias, o card passa para quem a regra indicou para ele.
+  const { responsavelAlertaDias, responsavelAlertaDiasNome } = regra;
+  if (responsavelAlertaDias && alertaDeDias(pasta, regra)) {
+    regra = { ...regra, colaboradorId: responsavelAlertaDias, colaboradorNome: responsavelAlertaDiasNome ?? "" };
+  }
   const responsavel = regra.colaboradorNome.trim().split(" ")[0] || responsavelPadrao(regra.cargo, praca);
   return { regra, praca, responsavel };
 }
@@ -100,13 +121,14 @@ export interface Alerta {
   tom: "alerta" | "critico";
 }
 
-export function alertasDaPasta(p: PastaOperacional, parametros: Parametros = PARAMETROS_PADRAO, agora = new Date(), feriados?: ReadonlySet<string>): Alerta[] {
+export function alertasDaPasta(p: PastaOperacional, parametros: Parametros = PARAMETROS_PADRAO, agora = new Date(), feriados?: ReadonlySet<string>, regra?: Pick<Regra, "codigo" | "slaDiasUteis">): Alerta[] {
   const alertas: Alerta[] = [];
-  const etapa = etapaDoCatalogo(p.etapa);
+  // O SLA é o do card que vale para a pasta; sem ele, o do catálogo.
+  const sla = slaDaRegra(regra ?? { codigo: p.etapa });
   const naEtapa = diasUteisEntre(p.etapaDesde, agora, feriados);
   if (p.etapa === "0.80") alertas.push({ id: "meta080", rotulo: "META: ZERAR 0.80", detalhe: "Virar imediatamente para a etapa correta.", tom: "critico" });
-  if (etapa?.slaDias && naEtapa > etapa.slaDias) {
-    alertas.push({ id: "sla", rotulo: "SLA vencido", detalhe: `${naEtapa} dias úteis nesta etapa (prazo: ${etapa.slaDias}).`, tom: "critico" });
+  if (sla && naEtapa > sla) {
+    alertas.push({ id: "sla", rotulo: "SLA vencido", detalhe: `${naEtapa} dias úteis nesta etapa (prazo: ${sla}).`, tom: "critico" });
   }
   if (["2.05", "3.10", "3.11"].includes(p.etapa)) {
     const dias = diasDesde(p.dataInclusao ? `${p.dataInclusao}T12:00:00-03:00` : p.criadoEm, agora);
@@ -134,13 +156,34 @@ export function alertasDaPasta(p: PastaOperacional, parametros: Parametros = PAR
 
 const pediuOutraEquipe = (p: Pick<LinhaImportada, "observacao" | "motivo">) => normalize(`${p.motivo ?? ""} ${p.observacao}`).includes("solicitada por outra equipe");
 
-/** O bloco "Ação a seguir": o que a IA preparou para o card ou, sem isso, o próximo passo. */
-export function acaoASeguir(orientacao: string[] | undefined, pendentes: number): string[] {
-  // Textos gravados antes do formato curto também passam pelo filtro.
-  const uteis = (orientacao ?? []).filter((f) => !fraseGenerica(f)).slice(0, LINHAS_DA_ACAO);
-  if (uteis.length) return uteis;
-  if (!pendentes) return ["Confira os dados da pasta e envie a mensagem ao corretor."];
-  return [`Resolva ${pendentes === 1 ? "o item pendente" : `os ${pendentes} itens pendentes`} do checklist e envie a mensagem ao corretor.`];
+/** O parágrafo do bloco quando a IA ainda não escreveu o deste card. */
+function orientacaoLocal(pendentes: number, quem: string, cliente: string, etapa: string): string {
+  const oi = quem ? `Oi, ${quem}!` : "Oi!";
+  if (ETAPAS_ENCERRADAS.includes(etapa)) {
+    return `${oi} A pasta de ${cliente} está numa etapa encerrada, sem cobrança ao corretor. Vale só uma olhada no Portal de Repasse para ver se o registro ficou certinho.`;
+  }
+  const itens = pendentes === 1 ? "1 item" : `${pendentes} itens`;
+  const textos = pendentes
+    ? [
+        `${oi} Dá uma olhada no cadastro de ${cliente} no Portal de Repasse, porque o checklist ainda mostra ${itens} em aberto. Veja o que já chegou e, se faltar algo, alinhe com o corretor, lembrando que é ele quem vira a pasta quando completar.`,
+        `${oi} Antes de falar com o corretor sobre ${cliente}, confira no Portal o que já foi anexado: há ${itens} sem marcação. O que realmente faltar, peça a ele e combine que a virada da etapa é dele.`,
+        `${oi} A pasta de ${cliente} ainda tem ${itens} para resolver no checklist. Passe pelo Portal de Repasse, marque o que já está certo e cobre do corretor só o restante, pedindo que ele avance a pasta quando terminar.`,
+      ]
+    : [
+        `${oi} O checklist de ${cliente} não tem nada em aberto. Confira os dados no Portal de Repasse e alinhe com o corretor o próximo passo, que na virada de etapa é com ele.`,
+        `${oi} Não sobrou pendência marcada para ${cliente}. Vale uma conferida no Portal e um alinhamento com o corretor para a pasta seguir andando.`,
+        `${oi} Passe pelo cadastro de ${cliente} no Portal de Repasse para confirmar que está tudo certinho e, se estiver, combine com o corretor o próximo movimento.`,
+      ];
+  return textos[variante(cliente, textos.length)];
+}
+
+/** O texto do bloco "Ação a seguir": o parágrafo da IA ou, sem ele, o local. */
+export function textoDaAcao(orientacao: string[] | undefined, pendentes: number, responsavel: string, cliente: string, etapa: string): string {
+  const quem = primeiroNome(responsavel);
+  const gravado = orientacao?.join(" ").trim();
+  if (!gravado || orientacaoProibida(gravado)) return orientacaoLocal(pendentes, quem, primeiroNome(cliente), etapa);
+  // O card pode ter trocado de responsável depois que o texto foi escrito.
+  return quem ? gravado.replace(/^(Oi|Olá)(, \p{L}+)?!/u, `$1, ${quem}!`) : gravado;
 }
 
 /**
@@ -149,16 +192,19 @@ export function acaoASeguir(orientacao: string[] | undefined, pendentes: number)
  */
 export function estadoDaMensagem(
   pasta: PastaOperacional,
-  regra: Pick<Regra, "id" | "codigo" | "acao">,
+  regra: Pick<Regra, "id" | "codigo" | "acao"> & Partial<Pick<Regra, "mensagens">>,
   e: { documentos: string[]; passos: string[]; modo: string; falouPorTelefone: boolean }
 ): string {
+  // Modelo escrito pelo gestor também é diretriz. O sugerido fica de fora: não invalida o que já foi gerado.
+  const modelo = regra.mensagens?.[e.modo] ?? "";
+  const diretriz = modelo && modelo !== mensagensSugeridas(regra.codigo)[e.modo] ? `${regra.acao}|${modelo}` : regra.acao;
   return estadoDoPrompt({
     ...e,
     notas: (pasta.notasOperacionais ?? []).map((n) => n.id),
     observacao: pasta.observacao,
     motivo: pasta.motivo,
     // Trocar de card também é mudança, mesmo com o mesmo texto de regra.
-    regra: regra.id === regra.codigo ? regra.acao : `${regra.id}|${regra.acao}`,
+    regra: regra.id === regra.codigo ? diretriz : `${regra.id}|${diretriz}`,
     trajetoria: situacaoDaEntrada(pasta).trajetoria,
   });
 }
@@ -207,9 +253,13 @@ function documentosGravados(p: PastaOperacional) {
 
 const AJUSTE_GENERICO = "identificamos um ajuste necessário.";
 
+/** Vai nas cobranças de documentos da conferência inicial (ver `cabeRessalva`). */
+export const RESSALVA_LISTA_BASICA =
+  "Importante: esta é a lista básica para o cadastro inicial, então outros documentos complementares poderão ser solicitados ao longo da análise.";
+
 /** O que falta entra antes da pergunta final; sem pergunta, a mensagem ganha uma. */
-function comPendencias(mensagem: string, pendentes: string[]): string {
-  const topicos = pendentes.map((d) => `• ${d}`).join("\n");
+function comPendencias(mensagem: string, pendentes: string[], documental: boolean): string {
+  const topicos = pendentes.map((d) => `• ${d}`).join("\n") + (documental ? `\n\n${RESSALVA_LISTA_BASICA}` : "");
   // Frase que já anuncia a lista (termina em ":") dispensa o cabeçalho.
   const lista = (antes: string) => (antes.endsWith(":") ? topicos : `O que ainda falta:\n${topicos}`);
   const final = mensagem.match(/^([\s\S]*[.!:])\s+(\p{Lu}(?:(?![.!?]\s)[^\n])*\?)$/u);
@@ -255,7 +305,8 @@ export function mensagemDaPasta(
   if (pendencias.length) {
     // Na 3.07, o que há para ajustar substitui a frase genérica.
     if (p.etapa === "3.07" && opcoes.modo === "ajuste") base = base.replace(AJUSTE_GENERICO, "precisamos ajustar o seguinte:");
-    base = comPendencias(base, pendencias);
+    // Na 3.07 o que se lista são ajustes da proposta, não documentos.
+    base = comPendencias(base, pendencias, p.etapa !== "3.07" && cabeRessalva(p));
   }
   const extras: string[] = [];
   if (p.etapa === "3.99" && pediuOutraEquipe(p)) extras.push("A pasta foi solicitada por outra equipe: a transferência segue a regra dos 30 dias.");

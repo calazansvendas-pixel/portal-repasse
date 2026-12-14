@@ -4,9 +4,10 @@ import { randomUUID } from "node:crypto";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { datasDosFeriados } from "@/lib/kanban/feriados";
 import { emEspera, esperaVencida, prazoDeEspera, type MotivoRetorno, type NotaOperacional } from "@/lib/kanban/espera";
-import { COLECAO_PASTAS, type PastaOperacional } from "@/lib/kanban/pastas";
+import { COLECAO_PASTAS, distribuir, type PastaOperacional } from "@/lib/kanban/pastas";
 import { lerFeriados } from "@/lib/server/feriados";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
+import { listarRegras } from "@/lib/server/etapas";
 import { pracaDaPasta } from "@/lib/services/taskRouter";
 import { registrarEventos, type Autor, type EventoPendente } from "@/lib/server/auditoria";
 
@@ -55,14 +56,15 @@ export async function colocarEmAguardando(
   agora = new Date().toISOString()
 ): Promise<"ok" | "nao_existe" | "ja_aguardando"> {
   const ref = db.collection(COLECAO_PASTAS).doc(id);
-  const [feriados, empreendimentos] = await Promise.all([lerFeriados(db), listarEmpreendimentos(db)]);
+  // listarRegras põe no catálogo as etapas novas, para o prazo delas valer.
+  const [feriados, empreendimentos, regras] = await Promise.all([lerFeriados(db), listarEmpreendimentos(db), listarRegras(db)]);
   const feito = await db.runTransaction(async (t) => {
     const snap = await t.get(ref);
     if (!snap.exists) return "nao_existe" as const;
     const pasta = { ...(snap.data() as PastaOperacional), id };
     if (emEspera(pasta, new Date(agora))) return "ja_aguardando" as const;
     const praca = pracaDaPasta(pasta.empreendimento, pasta.praca, empreendimentos);
-    const { dias, prazoEm } = prazoDeEspera(pasta.etapa, agora, datasDosFeriados(feriados, praca));
+    const { dias, prazoEm } = prazoDeEspera(pasta.etapa, agora, datasDosFeriados(feriados, praca), distribuir(pasta, regras, empreendimentos).regra);
     t.update(ref, {
       statusOperacional: "AGUARDANDO",
       aguardandoDesde: agora,

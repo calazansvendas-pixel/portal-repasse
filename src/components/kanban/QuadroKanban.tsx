@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { CartaoAlertaLote, type PropsDoAlerta } from "@/components/kanban/CartaoAlertaLote";
 import { CartaoPasta } from "@/components/kanban/CartaoPasta";
 import type { ComponentProps } from "react";
 import { Rotulo } from "@/components/admin/ui";
@@ -11,7 +12,8 @@ import type { DadosKanban } from "@/lib/hooks/useKanban";
 import { useParametros } from "@/lib/hooks/useParametros";
 import { emEspera } from "@/lib/kanban/espera";
 import { datasDosFeriados } from "@/lib/kanban/feriados";
-import { alertasDaPasta, chaveChecklist, distribuir } from "@/lib/kanban/pastas";
+import { separarPorVolume, type AlertaDeLote } from "@/lib/kanban/loteVolume";
+import { alertasDaPasta, distribuir } from "@/lib/kanban/pastas";
 import { cn } from "@/lib/utils/cn";
 import { normalize } from "@/lib/utils/texto";
 
@@ -38,7 +40,6 @@ function Filtro({ rotulo, valor, onChange, opcoes }: { rotulo: string; valor: st
 
 interface Props {
   dados: DadosKanban;
-  onMarcar: (id: string, etapa: string, marcados: string[]) => Promise<string | null>;
   onBaixar: (id: string, documento: string, marcado: boolean) => Promise<string | null>;
   onGerarIA: ComponentProps<typeof CartaoPasta>["onGerarIA"];
   onCopiar: ComponentProps<typeof CartaoPasta>["onCopiar"];
@@ -47,10 +48,11 @@ interface Props {
   onRetomar: ComponentProps<typeof CartaoPasta>["onRetomar"];
   onAdicionarItem: ComponentProps<typeof CartaoPasta>["onAdicionarItem"];
   onRemoverItem: ComponentProps<typeof CartaoPasta>["onRemoverItem"];
+  lote: Pick<PropsDoAlerta, "onGerar" | "onCopiar" | "onAguardar" | "onRetomar">;
 }
 
 /** Filtros e um bloco por etapa que tenha pasta, na ordem das etapas. */
-export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem }: Props) {
+export function QuadroKanban({ dados, onBaixar, onGerarIA, onCopiar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem, lote }: Props) {
   const { parametros, carregando, erro } = useParametros();
   const [colaborador, setColaborador] = useState("");
   const [praca, setPraca] = useState("");
@@ -61,31 +63,52 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, o
   const [verAguardando, setVerAguardando] = useState(false);
 
   // Cada card conta os dias úteis com o calendário da praça dele.
-  const cards = dados.pastas.map((pasta) => {
+  const { individuais, alertas, silenciosas } = separarPorVolume(dados.pastas, dados.regras, dados.empreendimentos, dados.estadosLote, new Date(), dados.feriados);
+  // Uma pasta pode ter card avulso e estar no resumo: as contagens são por pasta.
+  const unicas = (avulsos: { pasta: { id: string } }[], lotes: { pastas: { id: string }[] }[]) =>
+    new Set([...avulsos.map((c) => c.pasta.id), ...lotes.flatMap((a) => a.pastas.map((p) => p.id))]).size;
+  const cards = individuais.map((pasta) => {
     const destino = distribuir(pasta, dados.regras, dados.empreendimentos);
     return { pasta, ...destino, feriados: datasDosFeriados(dados.feriados, destino.praca) };
   });
-  const nomes = emOrdem(cards.map((c) => c.responsavel || SEM_RESPONSAVEL));
-  const pracas = emOrdem(cards.map((c) => c.praca).filter(Boolean));
-  const produtos = emOrdem(cards.map((c) => c.pasta.empreendimento || SEM_PRODUTO));
-  const etapasPresentes = ETAPAS_26.filter((e) => cards.some((c) => c.pasta.etapa === e.codigo));
+  const doLote = alertas.flatMap((a) => a.pastas);
+  const nomes = emOrdem([...cards, ...alertas].map((c) => c.responsavel || SEM_RESPONSAVEL));
+  const pracas = emOrdem([...cards, ...doLote].map((c) => c.praca).filter(Boolean));
+  const produtos = emOrdem([...individuais, ...doLote].map((p) => p.empreendimento || SEM_PRODUTO));
+  const etapasPresentes = ETAPAS_26.filter((e) => individuais.some((p) => p.etapa === e.codigo) || alertas.some((a) => a.codigo === e.codigo));
   const termo = normalize(busca);
+  const achou = (p: (typeof individuais)[number]) => !termo || normalize([p.cliente, p.empreendimento, p.unidade, p.numero, p.corretor].join(" ")).includes(termo);
+  // O card de lote aparece quando alguma pasta dele bate com o filtro; a lista dele continua inteira.
+  const alertasVisiveis = alertas.filter(
+    (a) =>
+      (!colaborador || (a.responsavel || SEM_RESPONSAVEL) === colaborador) &&
+      (!codigoEtapa || a.codigo === codigoEtapa) &&
+      a.pastas.some((p) => (!praca || p.praca === praca) && (!produto || (p.empreendimento || SEM_PRODUTO) === produto) && achou(p))
+  );
   const visiveis = cards.filter(
     (c) =>
       (!colaborador || (c.responsavel || SEM_RESPONSAVEL) === colaborador) &&
       (!praca || c.praca === praca) &&
       (!produto || (c.pasta.empreendimento || SEM_PRODUTO) === produto) &&
       (!codigoEtapa || c.pasta.etapa === codigoEtapa) &&
-      (!termo || normalize([c.pasta.cliente, c.pasta.empreendimento, c.pasta.unidade, c.pasta.numero, c.pasta.corretor].join(" ")).includes(termo))
+      achou(c.pasta)
   );
   // Atrasadas e com alerta primeiro; depois as que estão há mais tempo na etapa.
-  const peso = (c: (typeof cards)[number]) => alertasDaPasta(c.pasta, parametros, new Date(), c.feriados).length;
+  const peso = (c: (typeof cards)[number]) => alertasDaPasta(c.pasta, parametros, new Date(), c.feriados, c.regra).length;
   const ativas = visiveis.filter((c) => !emEspera(c.pasta));
   const aguardando = visiveis.filter((c) => emEspera(c.pasta)).sort((a, b) => a.pasta.aguardandoPrazoEm!.localeCompare(b.pasta.aguardandoPrazoEm!));
+  const lotesAtivos = alertasVisiveis.filter((a) => !a.aguardando);
+  const lotesAguardando = alertasVisiveis.filter((a) => a.aguardando);
   const blocos = ETAPAS_26.map((etapa) => ({
     etapa,
     lista: ativas.filter((c) => c.pasta.etapa === etapa.codigo).sort((a, b) => peso(b) - peso(a) || a.pasta.etapaDesde.localeCompare(b.pasta.etapaDesde)),
-  })).filter((c) => c.lista.length > 0);
+    lotes: lotesAtivos.filter((a) => a.codigo === etapa.codigo),
+  })).filter((c) => c.lista.length > 0 || c.lotes.length > 0);
+  const totalAguardando = unicas(aguardando, lotesAguardando);
+
+  const cartaoDoLote = (a: AlertaDeLote) => (
+    <CartaoAlertaLote key={`${a.id}:${a.hash}`} alerta={a} feriados={datasDosFeriados(dados.feriados, a.praca)} iaDisponivel={dados.iaDisponivel} {...lote} />
+  );
 
   const cartao = (c: (typeof cards)[number]) => (
     <CartaoPasta
@@ -94,12 +117,6 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, o
       parametros={parametros}
       parametrosProntos={!carregando && !erro}
       iaDisponivel={dados.iaDisponivel}
-      onMarcar={async (id, codigo, marcados) => {
-        const falha = await onMarcar(id, codigo, marcados);
-        // Mantém a marcação se o card for remontado pelo filtro.
-        if (!falha) c.pasta.checklist = { ...c.pasta.checklist, [chaveChecklist(codigo)]: marcados };
-        return falha;
-      }}
       onBaixar={async (id, documento, marcado) => {
         const falha = await onBaixar(id, documento, marcado);
         if (!falha) {
@@ -150,12 +167,13 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, o
           </label>
         </div>
         <p className="text-xs text-ink-muted">
-          {visiveis.length} de {cards.length} pastas: {ativas.length} na fila ativa, {aguardando.length} aguardando.
+          {unicas(visiveis, alertasVisiveis)} de {unicas(cards, alertas)} pastas: {unicas(ativas, lotesAtivos)} na fila ativa, {totalAguardando} aguardando.
+          {silenciosas > 0 && ` Mais ${silenciosas} sem card por enquanto, à espera do gatilho da etapa.`}
         </p>
         <AvisoParametros carregando={carregando} erro={erro} />
       </div>
 
-      {aguardando.length > 0 && (
+      {totalAguardando > 0 && (
         <section aria-label="Aguardando Retorno" className="flex min-w-0 flex-col gap-3">
           <h2>
             <button
@@ -166,21 +184,25 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, o
             >
               <span className="min-w-0 flex-1">Aguardando Retorno</span>
               <span className="shrink-0 rounded-full bg-morar-tint px-2 text-xs tabular-nums dark:bg-white/10">
-                {aguardando.length} {aguardando.length === 1 ? "pasta" : "pastas"}
+                {totalAguardando} {totalAguardando === 1 ? "pasta" : "pastas"}
               </span>
               <ChevronDown size={16} className={cn("shrink-0 transition-transform", verAguardando && "rotate-180")} />
             </button>
           </h2>
-          <div className={cn("grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3", !verAguardando && "hidden")}>{aguardando.map(cartao)}</div>
+          <div className={cn("grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3", !verAguardando && "hidden")}>
+            {lotesAguardando.map(cartaoDoLote)}
+            {aguardando.map(cartao)}
+          </div>
         </section>
       )}
 
       {blocos.length === 0 && (
         <p className="p-6 text-center text-sm text-ink-muted">
-          {aguardando.length ? "Nada na fila ativa: as pastas deste filtro estão aguardando retorno." : cards.length ? "Nenhuma pasta com esse filtro." : "Nenhuma pasta ainda. Elas aparecem aqui depois que a planilha é importada em “Importar Planilha”."}
+          {totalAguardando ? "Nada na fila ativa: as pastas deste filtro estão aguardando retorno." : cards.length || doLote.length ? "Nenhuma pasta com esse filtro." : "Nenhuma pasta ainda. Elas aparecem aqui depois que a planilha é importada em “Importar Planilha”."}
         </p>
       )}
-      {blocos.map(({ etapa, lista }) => {
+      {blocos.map(({ etapa, lista, lotes }) => {
+        const pastasNoBloco = unicas(lista, lotes);
         const aberto = !recolhidos.includes(etapa.codigo);
         return (
           <section key={etapa.codigo} aria-label={`Etapa ${etapa.codigo}`} className="flex min-w-0 flex-col gap-3">
@@ -195,13 +217,14 @@ export function QuadroKanban({ dados, onMarcar, onBaixar, onGerarIA, onCopiar, o
                   {etapa.codigo} - {etapa.nome}
                 </span>
                 <span className="shrink-0 rounded-full bg-white/20 px-2 text-xs tabular-nums">
-                  {lista.length} {lista.length === 1 ? "pasta" : "pastas"}
+                  {pastasNoBloco} {pastasNoBloco === 1 ? "pasta" : "pastas"}
                 </span>
                 <ChevronDown size={16} className={cn("shrink-0 transition-transform", aberto && "rotate-180")} />
               </button>
             </h2>
             {/* Recolhido só esconde: o que foi marcado no card continua. Filtrado é desmontado. */}
             <div className={cn("grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3", !aberto && "hidden")}>
+              {lotes.map(cartaoDoLote)}
               {lista.map(cartao)}
             </div>
           </section>

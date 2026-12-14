@@ -9,6 +9,8 @@
 //  - A financeira parceira se escreve "Direto".
 //  - Boletos (5.05 e 5.06) vão por E-MAIL ao corretor, nunca por WhatsApp.
 
+import { etapaDoCatalogo, rotuloDaEtapa } from "./catalogo";
+
 /** "padrao" em todas as etapas, menos a 3.07, que tem os dois modos. */
 export type Mensagens = Record<string, string>;
 
@@ -27,9 +29,10 @@ const TEXTOS: Record<string, string> = {
   "0.04": `Olá! Sobre ${SOBRE}: há um apontamento / CONRES a regularizar. Consegue alinhar com o cliente, nos enviar o comprovante de baixa e virar a pasta para reanálise?`,
   "0.07": `Olá! Sobre ${SOBRE}: há documentação pendente no Portal de Repasse. Consegue enviá-los e virar a pasta para 0.99?`,
   "0.15": `Olá! A pasta d${SOBRE} foi arquivada, mantendo o registro do crédito aprovado. Se o cliente quiser retomar, é só nos chamar.`,
-  "0.80": `Olá! Sobre ${SOBRE}: a pasta está em tratamento comercial. Consegue me posicionar hoje para virarmos para a etapa correta?`,
+  "0.80": `Olá! Sobre ${SOBRE}: a pasta está em tratamento comercial. Consegue me posicionar hoje e virar a pasta para a etapa correta?`,
   "0.99": `Olá! Passando para atualizar sobre ${SOBRE}: a pasta está em análise inicial. Assim que houver posição, avisamos.`,
   "1.17": `Olá! Sobre ${SOBRE}: ainda faltam itens na documentação. Consegue enviá-los e virar a pasta para 0.99?`,
+  "2.04": `Olá! Sobre ${SOBRE}: o crédito está em análise na agência da Caixa e estamos acompanhando com o correspondente / gerente. Se a agência pedir algum complemento, consegue nos enviar com agilidade?`,
   "2.05": `Olá! O crédito d${SOBRE} consta como aprovado ({financiamento}). Vamos alinhar o fluxo de pagamento para você virar a pasta para 3.07?`,
   "2.051": `Olá! Sobre ${SOBRE}: enviamos a sugestão de fluxo / ajuste da proposta. Consegue nos dar um retorno e virar a pasta para 3.07?`,
   "2.07": `Olá! Sobre ${SOBRE}: estamos acompanhando na agência Caixa o cancelamento da avaliação válida para seguir com a reavaliação. Avisamos assim que houver retorno.`,
@@ -65,5 +68,7 @@ export function mensagensSugeridas(codigo: string): Mensagens {
       ajuste: `Olá! Na análise do lançamento d${SOBRE}, identificamos um ajuste necessário. Consegue alinhar com a gente, ajustar e virar a pasta para 3.07?`,
     };
   }
-  return { padrao: TEXTOS[codigo] ?? "" };
+  if (TEXTOS[codigo]) return { padrao: TEXTOS[codigo] };
+  // Etapa criada pela importação: texto neutro, que não promete nada.
+  return { padrao: etapaDoCatalogo(codigo) ? `Olá! Sobre ${SOBRE}: a pasta está na etapa ${rotuloDaEtapa(codigo)}. Consegue conferir as pendências com a gente e alinhar os próximos passos?` : "" };
 }

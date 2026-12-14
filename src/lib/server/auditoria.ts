@@ -20,6 +20,7 @@ export type TipoEvento =
   | "NOTA_ADICIONADA"
   | "ITEM_ADICIONADO"
   | "ITEM_REMOVIDO"
+  | "ALERTA_DIAS"
   | "STATUS_AGUARDANDO"
   | "RETORNO_FILA_ATIVA";
 

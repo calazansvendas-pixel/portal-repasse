@@ -2,7 +2,9 @@
 // Importar nunca apaga nada: cada planilha acrescenta uma entrada ao histórico da pasta.
 import { createHash, randomBytes } from "node:crypto";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { etapaDoCatalogo, registrarEtapas, type EtapaExtra } from "@/lib/etapas/catalogo";
 import { COLECAO_REGRAS, ORIGEM_SUGERIDA, regraPadrao } from "@/lib/etapas/regras";
+import { listarRegras } from "@/lib/server/etapas";
 import { COLECAO_PASTAS, chaveChecklist, chavePasta, type Importacao, type PastaOperacional } from "@/lib/kanban/pastas";
 import { chave, documentosDaPasta, idDoExtra, type ItemEspecifico } from "@/lib/kanban/documentos";
 import {
@@ -18,6 +20,8 @@ import {
 import type { LinhaImportada } from "@/lib/kanban/planilha";
 import { motivoDoRetorno } from "@/lib/kanban/espera";
 import { decidirIA, hashConteudo } from "@/lib/kanban/iaCard";
+import { dispararPorDias } from "@/lib/server/gatilhoDias";
+import { encerrarLotesDentroDoLimite, lerEstados } from "@/lib/server/lotesVolume";
 import { camposDeRetorno, eventoDeRetorno } from "@/lib/server/operacao";
 import { registrarEventos, type Autor, type EventoPendente } from "@/lib/server/auditoria";
 import { ANALISTA_PADRAO } from "@/lib/services/taskRouter";
@@ -52,6 +56,14 @@ export interface ItemPrevia {
   situacao: "nova" | "mudou" | "mesma";
   /** Etapa em que a pasta está hoje; null quando é nova. */
   etapaAnterior: string | null;
+}
+
+/** As etapas da planilha que não estão no catálogo nem nas regras salvas. Só lê. */
+export async function etapasNovas(db: Firestore, linhas: LinhaImportada[]): Promise<EtapaExtra[]> {
+  await listarRegras(db);
+  const novas = new Map<string, string>();
+  for (const l of linhas) if (l.etapaNome && !etapaDoCatalogo(l.etapa)) novas.set(l.etapa, l.etapaNome);
+  return [...novas].map(([codigo, nome]) => ({ codigo, nome }));
 }
 
 /** Compara a planilha com o que já está no banco. Só lê. */
@@ -93,6 +105,9 @@ export async function importarPastas(
     pastasAtualizadas: 0,
   };
   await refLote.set(registro);
+  // A regra de uma etapa nova é gravada antes das pastas: nenhuma fica numa etapa sem cadastro.
+  const novas = await etapasNovas(db, linhas);
+  if (novas.length) resumo.regrasSugeridas = await gravarRegrasSugeridas(db, novas.map((n) => n.codigo), autor, agora, novas);
   // Só entra no log o que foi mesmo gravado; o `finally` registra também uma importação que parou no meio.
   const eventos: EventoPendente[] = [];
 
@@ -158,7 +173,21 @@ export async function importarPastas(
   }
   await refLote.update({ pastasCriadas: resumo.novas, pastasAtualizadas: resumo.atualizadas });
 
-  resumo.regrasSugeridas = await gravarRegrasSugeridas(db, [...new Set(unicas.map(([, l]) => l.etapa))], autor, agora);
+  resumo.regrasSugeridas.push(...(await gravarRegrasSugeridas(db, [...new Set(unicas.map(([, l]) => l.etapa))], autor, agora)));
+  resumo.regrasSugeridas.sort();
+  // Pasta que já chega com os dias da meta (ou completou enquanto esperava) é acionada já.
+  try {
+    await dispararPorDias(db, await listarPastas(db), agora);
+  } catch (e) {
+    console.error("[importacao] alerta de dias:", e);
+  }
+  // Lote que caiu para dentro do limite é encerrado já; se falhar, a fila refaz ao abrir.
+  try {
+    const estados = await lerEstados(db);
+    if (Object.keys(estados).length) await encerrarLotesDentroDoLimite(db, await listarPastas(db), estados, agora);
+  } catch (e) {
+    console.error("[importacao] alertas de lote:", e);
+  }
   } finally {
     // Depois das regras sugeridas: a responsável já é a que passa a valer para a pasta.
     await registrarEventos(db, autor, eventos);
@@ -281,10 +310,13 @@ export async function excluirLote(
 }
 
 /** Grava a política oficial das etapas que ainda não têm nada salvo. O que já existe não é tocado. */
-async function gravarRegrasSugeridas(db: Firestore, codigos: string[], autor: Autor, agora: string): Promise<string[]> {
+async function gravarRegrasSugeridas(db: Firestore, codigos: string[], autor: Autor, agora: string, novas: EtapaExtra[] = []): Promise<string[]> {
   const colecao = db.collection(COLECAO_REGRAS);
   const existentes = await db.getAll(...codigos.map((c) => colecao.doc(c)));
-  const faltando = codigos.filter((_, i) => !existentes[i].exists);
+  const nomes = new Map(novas.map((n) => [n.codigo, n.nome]));
+  // Uma etapa nova excluída antes volta a ser criada se aparecer de novo.
+  const excluida = (i: number) => nomes.has(codigos[i]) && existentes[i].data()?.removida === true;
+  const faltando = codigos.filter((_, i) => !existentes[i].exists || excluida(i));
   if (!faltando.length) return [];
 
   // As etapas de analista já nascem com a pessoa da política, se a conta existir e estiver ativa.
@@ -295,6 +327,9 @@ async function gravarRegrasSugeridas(db: Firestore, codigos: string[], autor: Au
 
   const gravadas: string[] = [];
   for (const codigo of faltando.sort()) {
+    // Registradas todas de uma vez, para a "próxima etapa" considerar as outras novas.
+    registrarEtapas(novas);
+    const nomeEtapa = nomes.get(codigo);
     const padrao = regraPadrao(codigo);
     const fixa = padrao.cargo === "analista" && analista;
     const resumo = "Política oficial gravada automaticamente na importação.";
@@ -303,11 +338,13 @@ async function gravarRegrasSugeridas(db: Firestore, codigos: string[], autor: Au
       colaboradorId: fixa ? analista.id : "",
       colaboradorNome: fixa ? String(analista.data().nome) : "",
       origem: ORIGEM_SUGERIDA,
+      ...(nomeEtapa ? { nomeEtapa, criadaAutomaticamente: true, revisadaPeloGestor: false } : {}),
       removida: false,
       ultimaAlteracao: { porNome: "Sugestão automática", em: agora, resumo },
     };
     const lote = db.batch();
-    lote.create(colecao.doc(codigo), regra);
+    if (existentes[codigos.indexOf(codigo)].exists) lote.set(colecao.doc(codigo), regra);
+    else lote.create(colecao.doc(codigo), regra);
     lote.create(colecao.doc(codigo).collection("historico").doc(), { porId: autor.uid, porNome: autor.nome ?? "", em: agora, resumo });
     try {
       await lote.commit();

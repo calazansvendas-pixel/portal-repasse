@@ -1,21 +1,28 @@
 // Regras das 26 etapas no Firestore. Só o servidor (Admin SDK) lê e grava; cada gravação acrescenta
 // um registro em configuracoes_etapas/{id}/historico, que nunca é alterado nem apagado.
 import type { Firestore } from "firebase-admin/firestore";
+import { etapaDoCatalogo } from "@/lib/etapas/catalogo";
 import { mensagensSugeridas } from "@/lib/etapas/mensagens";
-import { COLECAO_REGRAS, MENSAGEM_CONFLITO, ORIGEM_SUGERIDA, cardNoMesmoEscopo, ehCardDaEtapa, mensagemDuplicado, regraPadrao, resumirMudancas, type DadosRegra, type Regra } from "@/lib/etapas/regras";
+import { COLECAO_PASTAS } from "@/lib/kanban/pastas";
+import { COLECAO_REGRAS, MENSAGEM_CONFLITO, ORIGEM_SUGERIDA, cardNoMesmoEscopo, ehCardDaEtapa, mensagemDuplicado, regraPadrao, resumirMudancas, sincronizarEtapas, type DadosRegra, type Regra } from "@/lib/etapas/regras";
 
 type Autor = { uid: string; nome: string | null };
 export type Falha = { erro: string; status: number; conflito?: true };
 
 export async function listarRegras(db: Firestore): Promise<Regra[]> {
   const snap = await db.collection(COLECAO_REGRAS).get();
-  return snap.docs
-    .filter((d) => d.data().removida !== true)
-    .map((d) => {
-      const regra = { ...(d.data() as Regra), id: d.id };
+  const regras = snap.docs.filter((d) => d.data().removida !== true).map((d) => ({ ...(d.data() as Regra), id: d.id }));
+  // Antes dos textos: as etapas novas precisam estar no catálogo.
+  sincronizarEtapas(regras);
+  return regras.map((regra) => {
       // Sugestão que nenhum gestor salvou acompanha o texto atual, sem regravar o banco.
       return regra.origem === ORIGEM_SUGERIDA ? { ...regra, mensagens: mensagensSugeridas(regra.codigo) } : regra;
-    });
+  });
+}
+
+/** Recarrega o catálogo se a etapa ainda não for conhecida neste servidor. */
+export async function garantirEtapa(db: Firestore, codigo: string): Promise<void> {
+  if (!etapaDoCatalogo(codigo)) await listarRegras(db);
 }
 
 /**
@@ -52,7 +59,9 @@ export async function salvarRegra(
     const em = new Date().toISOString();
     const criou = !salvo && id !== dados.codigo;
     const resumo = `${criou ? "Card criado. " : ""}${resumirMudancas(salvo ?? principal, dados)}`;
-    const regra: Regra = { ...dados, id, ultimaAlteracao: { porNome, em, resumo } };
+    // Salvar o card principal de uma etapa nova é a revisão do gestor.
+    const marca = id === dados.codigo && salvo?.nomeEtapa ? { nomeEtapa: salvo.nomeEtapa, criadaAutomaticamente: true, revisadaPeloGestor: true } : {};
+    const regra: Regra = { ...dados, ...marca, id, ultimaAlteracao: { porNome, em, resumo } };
 
     t.set(alvo, { ...regra, removida: false });
     t.create(alvo.collection("historico").doc(), { porId: autor.uid, porNome, em, resumo, depois: dados });
@@ -69,6 +78,36 @@ export async function removerExcecao(db: Firestore, id: string, autor: Autor): P
   const lote = db.batch();
   lote.set(ref, { removida: true }, { merge: true });
   lote.create(ref.collection("historico").doc(), { porId: autor.uid, porNome: autor.nome ?? "", em, resumo: "Card excluído" });
+  await lote.commit();
+  return null;
+}
+
+/**
+ * Exclui uma etapa que a importação criou e ninguém revisou (erro de digitação na planilha), com os
+ * cards dela. Enquanto houver pasta nessa etapa, nada é feito. Os documentos e o histórico ficam.
+ */
+export async function removerEtapaNova(db: Firestore, codigo: string, autor: Autor): Promise<Falha | null> {
+  const colecao = db.collection(COLECAO_REGRAS);
+  const todas = (await colecao.get()).docs.filter((d) => d.data().removida !== true);
+  const principal = todas.find((d) => d.id === codigo)?.data() as Regra | undefined;
+  if (!principal) return { erro: "Etapa não encontrada.", status: 404 };
+  if (!principal.criadaAutomaticamente || principal.revisadaPeloGestor !== false) {
+    return { erro: "Só uma etapa criada pela importação e ainda não revisada pode ser excluída.", status: 400 };
+  }
+  const pastas = (await db.collection(COLECAO_PASTAS).get()).docs.filter((d) => d.data().etapa === codigo).length;
+  if (pastas) {
+    return {
+      erro: `Há ${pastas} pasta(s) na etapa ${codigo}. Exclua em Importar Planilha o lote que as trouxe (ou importe a planilha corrigida) e depois exclua a etapa.`,
+      status: 409,
+    };
+  }
+  const em = new Date().toISOString();
+  const lote = db.batch();
+  for (const card of todas.filter((d) => d.data().codigo === codigo)) {
+    const ref = colecao.doc(card.id);
+    lote.set(ref, { removida: true }, { merge: true });
+    lote.create(ref.collection("historico").doc(), { porId: autor.uid, porNome: autor.nome ?? "", em, resumo: "Etapa excluída" });
+  }
   await lote.commit();
   return null;
 }

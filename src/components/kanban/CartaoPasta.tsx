@@ -3,21 +3,22 @@
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Copy, Sparkles } from "lucide-react";
 import { Botao } from "@/components/admin/ui";
-import { etapaDoCatalogo } from "@/lib/etapas/catalogo";
 import { modosDaEtapa } from "@/lib/etapas/mensagens";
 import type { Regra } from "@/lib/etapas/regras";
 import type { ChecklistDoCard } from "@/lib/kanban/checklist";
 import { documentosDaPasta } from "@/lib/kanban/documentos";
-import { fraseGenerica, hashConteudo, modoAutomatico } from "@/lib/kanban/iaCard";
+import { FORMATO_DA_ACAO, hashConteudo, modoAutomatico } from "@/lib/kanban/iaCard";
+import { diasUteisEntre } from "@/lib/kanban/diasUteis";
 import { ROTULO_RETORNO, emEspera, esperaVencida, prazoDeEspera } from "@/lib/kanban/espera";
 import {
-  acaoASeguir,
+  acaoPorDias,
+  alertaDeDias,
   alertasDaPasta,
-  chaveChecklist,
   dataHoraCurta,
   estadoDaMensagem,
   mensagemDaPasta,
   resumoDaLinhaDoTempo,
+  textoDaAcao,
   type PastaOperacional,
 } from "@/lib/kanban/pastas";
 import type { Parametros } from "@/lib/parametros";
@@ -38,7 +39,6 @@ interface Props {
   /** false enquanto os parâmetros não foram lidos do banco: copiar fica bloqueado. */
   parametrosProntos: boolean;
   iaDisponivel: boolean;
-  onMarcar: (id: string, etapa: string, marcados: string[]) => Promise<string | null>;
   onBaixar: (id: string, documento: string, marcado: boolean) => Promise<string | null>;
   onGerarIA: (id: string, modo: string, falouPorTelefone: boolean, checklist: ChecklistDoCard, forcar: boolean) => Promise<Geracao>;
   onCopiar: (id: string, copia: { modo: string; falouPorTelefone: boolean; origem: "ia" | "regras" }) => void;
@@ -61,17 +61,17 @@ function Recolhivel({ titulo, children }: { titulo: string; children: ReactNode 
   );
 }
 
-export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feriados, parametrosProntos, iaDisponivel, onMarcar, onBaixar, onGerarIA, onCopiar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem }: Props) {
-  const passos = etapaDoCatalogo(pasta.etapa)?.passos ?? [];
+export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feriados, parametrosProntos, iaDisponivel, onBaixar, onGerarIA, onCopiar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem }: Props) {
   const modos = modosDaEtapa(pasta.etapa);
-  const [marcados, setMarcados] = useState<string[]>(pasta.checklist?.[chaveChecklist(pasta.etapa)] ?? []);
   const [baixados, setBaixados] = useState<string[]>(pasta.checklist?.documentos ?? []);
   // O que a IA já preparou para o conteúdo atual da pasta.
-  const salva = pasta.mensagemSugeridaIA && pasta.iaMeta?.hash === hashConteudo(pasta) ? pasta.iaMeta : null;
+  const salva = pasta.iaMeta?.hash === hashConteudo(pasta) ? pasta.iaMeta : null;
   const [falou, setFalou] = useState(salva?.falouPorTelefone ?? false);
   const [modo, setModo] = useState(() => salva?.modo ?? modoAutomatico(pasta));
   const [gerada, setGerada] = useState<Geracao | null>(null);
   const [gerando, setGerando] = useState(false);
+  // Situação em que a IA não respondeu: o campo recebe o texto das regras.
+  const [semResposta, setSemResposta] = useState<string | null>(null);
   const [perguntar, setPerguntar] = useState(false);
   const [nota, setNota] = useState("");
   const [item, setItem] = useState("");
@@ -82,7 +82,10 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   const aguardando = emEspera(pasta);
   // Venceu com o quadro aberto: já aparece como retorno, antes de o servidor gravar.
   const retorno = esperaVencida(pasta) ? "PRAZO_VENCIDO" : aguardando ? null : (pasta.retornoMotivo ?? null);
-  const destaque = retorno && retorno !== "MANUAL";
+  const metaDias = alertaDeDias(pasta, regra);
+  const diasNaEtapa = diasUteisEntre(pasta.etapaDesde, new Date(), feriados);
+  // O retorno por dias já é dito pela badge dos dias.
+  const destaque = retorno && retorno !== "MANUAL" && retorno !== "DIAS_NA_ETAPA";
   const notas = [...(pasta.notasOperacionais ?? [])].sort((a, b) => a.criadoEm.localeCompare(b.criadoEm));
 
   /** true = gravou. */
@@ -94,12 +97,12 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
     return !erro;
   }
 
-  const alertas = alertasDaPasta(pasta, parametros, new Date(), feriados);
+  const alertas = alertasDaPasta(pasta, parametros, new Date(), feriados, regra);
   // O que acabou de ser gerado vale mais que o gravado (que chega com o próximo carregamento).
   const ia: Geracao | null =
-    gerada ?? (salva ? { mensagem: pasta.mensagemSugeridaIA!, resumo: salva.resumo, orientacao: pasta.orientacaoIA, origem: "ia", meta: salva } : null);
+    gerada ?? (salva ? { mensagem: pasta.mensagemSugeridaIA ?? "", resumo: salva.resumo, orientacao: pasta.orientacaoIA, origem: "ia", meta: salva } : null);
   // A mensagem gerada só aparece na situação (e no telefone) para os quais foi escrita.
-  const daIA = ia?.meta && ia.meta.modo === modo && ia.meta.falouPorTelefone === falou ? ia : null;
+  const daIA = ia?.mensagem && ia.meta && ia.meta.modo === modo && ia.meta.falouPorTelefone === falou ? ia : null;
   const resumo = ia?.resumo.length ? ia.resumo : resumoDaLinhaDoTempo(pasta.historicoImportacoes);
   const historico = [...pasta.historicoImportacoes].sort((a, b) => a.dataHora.localeCompare(b.dataHora));
   const documentos = documentosDaPasta(pasta);
@@ -108,13 +111,17 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
     concluidos: itens.filter(feito).map(nome),
   });
   const documentosDaTela = separar(documentos, (d) => baixados.includes(d.id), (d) => d.texto);
-  const mensagem = daIA?.mensagem ?? mensagemDaPasta(regra, pasta, { modo, falouPorTelefone: falou, parametros, documentos: documentosDaTela });
-  const total = passos.length + documentos.length;
-  const feitos = passos.filter((p) => marcados.includes(p)).length + documentos.filter((d) => baixados.includes(d.id)).length;
+  // O campo nasce em branco: só a IA (a pedido) o preenche. Sem IA, ou se ela falhar, valem as regras.
+  const situacaoAtual = `${modo}|${falou}`;
+  const pelasRegras = !daIA && (!iaDisponivel || semResposta === situacaoAtual);
+  const mensagem = daIA?.mensagem ?? (pelasRegras ? mensagemDaPasta(regra, pasta, { modo, falouPorTelefone: falou, parametros, documentos: documentosDaTela }) : "");
+  const outraSituacao = !mensagem && !!ia?.mensagem;
+  const total = documentos.length;
+  const feitos = documentos.filter((d) => baixados.includes(d.id)).length;
 
   const estadoAtual = estadoDaMensagem(pasta, regra, {
     documentos: documentosDaTela.pendentes,
-    passos: passos.filter((p) => !marcados.includes(p)),
+    passos: [],
     modo,
     falouPorTelefone: falou,
   });
@@ -131,30 +138,25 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
     }
   }
 
-  async function alternar(passo: string) {
-    const antes = marcados;
-    const depois = antes.includes(passo) ? antes.filter((p) => p !== passo) : [...antes, passo];
-    setMarcados(depois);
-    const erro = await onMarcar(pasta.id, pasta.etapa, depois);
-    if (erro) {
-      setMarcados(antes);
-      avisar(erro);
-    }
-  }
-
   async function gerar(pedirNova: boolean) {
-    // Ação no formato antigo: o clique refaz o texto, em vez de devolver o que está gravado.
-    const forcar = pedirNova || !!ia?.orientacao?.some(fraseGenerica);
+    // "Ação a seguir" no formato antigo: o clique refaz o texto, em vez de devolver o que está gravado.
+    const forcar = pedirNova || (!!ia?.meta && ia.meta.formato !== FORMATO_DA_ACAO);
     // Nada mudou: a mensagem em tela já é a resposta, e outra chamada só se a pessoa pedir.
     if (!forcar && semMudanca) return setPerguntar(true);
     setPerguntar(false);
     setGerando(true);
     try {
-      const checklist = { documentos: documentosDaTela, passos: separar(passos, (p) => marcados.includes(p), (p) => p) };
+      const checklist = { documentos: documentosDaTela, passos: { pendentes: [], concluidos: [] } };
       const texto = await onGerarIA(pasta.id, modo, falou, checklist, forcar);
-      if (texto.origem === "ia") setGerada(texto);
-      else avisar(texto.limite ? "A IA está ocupada agora; tente em um minuto." : "A IA não respondeu; a mensagem em tela continua.", 4000, "info");
+      if (texto.origem === "ia") {
+        setGerada(texto);
+        setSemResposta(null);
+      } else {
+        setSemResposta(situacaoAtual);
+        avisar(texto.limite ? "A IA está ocupada agora: montei pelas regras. Tente de novo em um minuto." : "A IA não respondeu: montei pelas regras.", 4000, "info");
+      }
     } catch (e) {
+      setSemResposta(situacaoAtual);
       avisar(e instanceof Error ? e.message : "Não foi possível gerar com a IA.");
     } finally {
       setGerando(false);
@@ -172,7 +174,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   }
 
   return (
-    <article className={cn("surface-card overflow-hidden", destaque && "ring-2 ring-status-warning")}>
+    <article className={cn("surface-card overflow-hidden", (destaque || metaDias) && "ring-2 ring-status-warning")}>
       <header className="card-header flex flex-col gap-1">
         <h3 className="break-words text-sm font-bold text-ink-primary dark:text-white">{pasta.cliente}</h3>
         {pasta.numero && <p className="text-xs text-ink-muted">Pasta nº {pasta.numero}</p>}
@@ -181,8 +183,13 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
           {responsavel || "Sem responsável definido"}
           {praca && <span className="font-normal text-ink-muted"> • {praca}</span>}
         </p>
-        {(alertas.length > 0 || destaque) && (
+        {(alertas.length > 0 || destaque || metaDias) && (
           <div className="flex flex-wrap gap-1 pt-1">
+            {metaDias && (
+              <span className="badge badge-critico">
+                Atingiu {diasNaEtapa} dias na etapa (meta: {metaDias}d)
+              </span>
+            )}
             {destaque && <span className={cn("badge", retorno === "PRAZO_VENCIDO" ? "badge-critico" : "badge-alerta")}>{ROTULO_RETORNO[retorno]}</span>}
             {alertas.map((a) => (
               <span key={a.id} title={a.detalhe} className={cn("badge", a.tom === "critico" ? "badge-critico" : "badge-alerta")}>
@@ -214,7 +221,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
             }}
           >
             <input className="input-field" aria-label="Motivo da espera (opcional)" placeholder="Motivo (opcional)" maxLength={140} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-            <p className="text-[11px] text-ink-muted">Volta para a fila em {prazoDeEspera(pasta.etapa, new Date().toISOString()).dias} dia(s) útil(eis), ou antes se a planilha trouxer novidade.</p>
+            <p className="text-[11px] text-ink-muted">Volta para a fila em {prazoDeEspera(pasta.etapa, new Date().toISOString(), undefined, regra).dias} dia(s) útil(eis), ou antes se a planilha trouxer novidade.</p>
             <div className="flex flex-wrap gap-2">
               <button type="submit" className="btn-primary" disabled={salvando}>
                 {salvando ? "Salvando…" : "Confirmar"}
@@ -225,7 +232,12 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
             </div>
           </form>
         ) : (
-          <button type="button" className="btn-primary w-full" onClick={() => setConcluindo(true)}>
+          // Tom suave, para não se confundir com a barra da etapa.
+          <button
+            type="button"
+            className="inline-flex min-h-[36px] w-full items-center justify-center gap-2 rounded-[8px] border border-morar-primary/30 bg-morar-tint px-4 py-1 text-[13px] font-semibold text-morar-hover transition-colors hover:border-morar-primary/60 hover:bg-morar-soft dark:border-white/20 dark:bg-white/10 dark:text-brand-300"
+            onClick={() => setConcluindo(true)}
+          >
             Concluir ação / Colocar em Aguardando
           </button>
         )}
@@ -233,13 +245,9 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
         <section>
           <div className="rounded-md bg-morar-soft p-2 dark:bg-white/5">
             <h4 className="section-label mb-1">Ação a seguir</h4>
-            <ul className="flex flex-col gap-1 text-xs text-ink-primary dark:text-white/90">
-              {acaoASeguir(ia?.orientacao, total - feitos).map((frase) => (
-                <li key={frase} className="break-words">
-                  {frase}
-                </li>
-              ))}
-            </ul>
+            <p className="whitespace-pre-line break-words text-[13px] leading-relaxed text-ink-primary dark:text-white/90">
+              {metaDias ? acaoPorDias(responsavel, pasta.cliente, pasta.etapa, diasNaEtapa, metaDias) : textoDaAcao(ia?.meta?.formato === FORMATO_DA_ACAO ? ia.orientacao : undefined, total - feitos, responsavel, pasta.cliente, pasta.etapa)}
+            </p>
           </div>
           {alertas
             .filter((a) => a.id !== "meta080")
@@ -309,19 +317,9 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
         </section>
 
         <Recolhivel titulo={`Checklist (${feitos}/${total})`}>
-            <ul className="flex flex-col gap-2">
-              {passos.map((p) => (
-                <li key={p}>
-                  <label className="flex items-start gap-2 text-xs text-ink-primary dark:text-white/90">
-                    <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-morar-primary" checked={marcados.includes(p)} onChange={() => alternar(p)} />
-                    <span className={cn(marcados.includes(p) && "text-ink-muted line-through")}>{p}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
             {documentos.length > 0 && (
               <>
-                <h5 className="section-label mb-2 mt-3 border-t border-morar-divider pt-2 dark:border-white/10">Documentos e pendências</h5>
+                <h5 className="section-label mb-2">Documentos e pendências</h5>
                 <ul className="flex flex-col gap-2">
                   {documentos.map((d) => (
                     <li key={d.id}>
@@ -382,21 +380,31 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
 
         <section>
           <h4 className="section-label mb-1">Sugestão de Mensagem IA para o Corretor</h4>
-          <p className="mb-1 text-[11px] text-ink-muted">{daIA ? "Gerada pela IA: leia antes de enviar." : pasta.iaPendente ? "A IA ainda vai preparar este card. Por ora, montada pelas regras." : "Montada automaticamente pelas regras oficiais da etapa."}</p>
+          {mensagem && <p className="mb-1 text-[11px] text-ink-muted">{daIA ? "Gerada pela IA: leia antes de enviar." : "Montada pelas regras oficiais da etapa: leia antes de enviar."}</p>}
           {daIA && !semMudanca && (
             <p role="status" className="mb-1 text-[11px] font-semibold text-status-warning">
               O checklist ou as anotações mudaram depois desta mensagem: gere de novo.
             </p>
           )}
-          <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-morar-field bg-morar-panel p-2 text-xs text-ink-primary dark:bg-white/5 dark:text-white">
-            {parametrosProntos ? mensagem : "Carregando os parâmetros comerciais…"}
+          <p
+            className={cn(
+              "max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-morar-field p-2 text-xs dark:text-white",
+              mensagem ? "bg-morar-panel text-ink-primary dark:bg-white/5" : "min-h-[72px] border-dashed bg-white italic text-ink-muted dark:bg-transparent"
+            )}
+          >
+            {!parametrosProntos
+              ? "Carregando os parâmetros comerciais…"
+              : mensagem ||
+                (outraSituacao
+                  ? "A situação mudou (telefone ou lançamento): clique em 'Gerar com IA' para montar a mensagem de novo."
+                  : "Confira o checklist e o histórico acima e clique em 'Gerar com IA' para montar a cobrança ao corretor…")}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Botao tom="verde" onClick={copiar} disabled={!parametrosProntos}>
+            <Botao tom={mensagem ? "verde" : "editar"} className="px-3 disabled:bg-morar-panel disabled:opacity-50 dark:disabled:bg-white/5" onClick={copiar} disabled={!parametrosProntos || !mensagem}>
               <Copy size={14} /> Copiar Mensagem
             </Botao>
             {iaDisponivel && (
-              <Botao tom="editar" onClick={() => gerar(false)} disabled={gerando}>
+              <Botao tom={daIA ? "editar" : "verde"} className="px-3" onClick={() => gerar(false)} disabled={gerando || !parametrosProntos}>
                 <Sparkles size={14} /> {gerando ? "Gerando…" : "Gerar com IA"}
               </Botao>
             )}

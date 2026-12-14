@@ -1,19 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Copy, Plus, RefreshCw, RotateCcw, Save, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Plus, RefreshCw, RotateCcw, Save, Trash2 } from "lucide-react";
 import { Botao, Rotulo } from "@/components/admin/ui";
 import { ModalCopiarMensagem } from "@/components/etapas/ModalCopiarMensagem";
 import { CARGOS_REGRA, DESTINOS_ESPECIAIS, ETAPAS_26, etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa, type CargoRegra } from "@/lib/etapas/catalogo";
 import { modosDaEtapa } from "@/lib/etapas/mensagens";
-import { MENSAGEM_CONFLITO, ORIGEM_SUGERIDA, cardNoMesmoEscopo, chaveNome, ehGeral, mensagemDuplicado, montarPainel, restaurarSalvo, rotuloDoCard, type DadosRegra, type Regra } from "@/lib/etapas/regras";
+import { DIAS_ALERTA_PADRAO, LIMITE_VOLUME_PADRAO, MENSAGEM_CONFLITO, ORIGEM_SUGERIDA, cardNoMesmoEscopo, chaveNome, ehGeral, etapaParaRevisar, gatilhos, migrarGatilhos, mensagemDuplicado, montarPainel, restaurarSalvo, rotuloDoCard, slaDaRegra, type DadosRegra, type Regra } from "@/lib/etapas/regras";
 import type { Colaborador, ResultadoSalvar } from "@/lib/hooks/useRegrasEtapas";
 import { avisar } from "@/lib/store/avisos";
 import { formatDateTimeBR } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils/cn";
 
 const SELETOR = "input-field";
-const AREA = "input-field min-h-[195px] flex-1 resize-y";
+const AREA = "input-field min-h-[240px] flex-1 resize-y";
+const TITULO = "section-label mb-2 flex min-h-[36px] items-center";
+const BLOCO = "flex min-w-0 flex-col gap-3 rounded-md border border-morar-divider p-3 dark:border-white/10";
 
 interface Props {
   regra: Regra;
@@ -24,19 +26,21 @@ interface Props {
   pracas: string[];
   produtos: string[];
   onSalvar: (dados: DadosRegra, idOriginal: string, versaoEsperada: string | null) => Promise<ResultadoSalvar>;
-  onSugerir: (dados: DadosRegra) => Promise<{ sugestaoIA: string; mensagens: DadosRegra["mensagens"] } | { erro: string }>;
   onRemover: (id: string) => Promise<string | null>;
   onRecarregar: () => Promise<Regra[] | null>;
+  aberto: boolean;
+  onAlternar: () => void;
 }
 
-const dadosDa = ({ id: _id, ultimaAlteracao: _log, ...dados }: Regra): DadosRegra => dados;
+// O SLA entra sempre no rascunho (0 = sem SLA), para o campo mostrar o valor em vigor.
+const dadosDa = ({ id: _id, ultimaAlteracao: _log, ...dados }: Regra): DadosRegra => ({ ...(migrarGatilhos(dados) as DadosRegra), slaDiasUteis: slaDaRegra(dados) ?? 0 });
 const versaoDa = (r: Regra) => r.ultimaAlteracao?.em ?? "";
 
 /** Mantém na lista o valor gravado mesmo que ele tenha saído do cadastro. */
 const comAtual = (opcoes: string[], atual: string) =>
   atual && !opcoes.some((o) => chaveNome(o) === chaveNome(atual)) ? [...opcoes, atual] : opcoes;
 
-export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, pracas, produtos, onSalvar, onSugerir, onRemover, onRecarregar }: Props) {
+export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, pracas, produtos, onSalvar, onRemover, onRecarregar, aberto, onAlternar }: Props) {
   const etapa = etapaDoCatalogo(regra.codigo)!;
   const modos = modosDaEtapa(regra.codigo);
   // `base` é a versão gravada sobre a qual o rascunho foi escrito; `regra` é a última que chegou.
@@ -46,7 +50,6 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
   const [modo, setModo] = useState(modos[0].id);
   const [ocupado, setOcupado] = useState(false);
   const [copiando, setCopiando] = useState(false);
-  const [gerando, setGerando] = useState(false);
   const mudar = (campos: Partial<DadosRegra>) => setRascunho((r) => ({ ...r, ...campos }));
   const log = base.ultimaAlteracao;
   const mensagem = rascunho.mensagens[modo] ?? "";
@@ -55,6 +58,12 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
   const novo = adicional && !base.ultimaAlteracao;
   const repetido = !!cardNoMesmoEscopo(cards, rascunho, base.id);
   // Sem nenhum card Todas/Todos, as demais praças e produtos caem no texto do catálogo.
+  const g = gatilhos(rascunho);
+  const invalido = (ligado: boolean | undefined, v: number | undefined) => !!ligado && !(Number.isInteger(v) && v! >= 1);
+  const sla = slaDaRegra(rascunho);
+  const slaInvalido = !(Number.isInteger(rascunho.slaDiasUteis) && rascunho.slaDiasUteis! >= 0 && rascunho.slaDiasUteis! <= 999);
+  const corpo = `card-${regra.id}`;
+  const numeroInvalido = slaInvalido || invalido(rascunho.alertarPorDias, rascunho.diasParaAlerta) || invalido(rascunho.alertarPorVolume, rascunho.limiteVolume);
   const semGeral = !ehGeral(rascunho) && !cards.some((c) => c.id !== base.id && ehGeral(c));
   const artigo = useRef<HTMLElement>(null);
   const eraNovo = useRef(novo);
@@ -112,21 +121,16 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
     if (atual) adotar(atual);
   }
 
-  // A regra foi reescrita e a sugestão ainda é a da regra anterior.
-  const sugestaoAntiga = !!rascunho.sugestaoIA && rascunho.acao !== base.acao && rascunho.sugestaoIA === base.sugestaoIA;
-
-  async function gerarSugestao() {
-    const escrita = modos.some((m) => (rascunho.mensagens[m.id] ?? "") !== (base.mensagens[m.id] ?? ""));
-    if (escrita && !window.confirm("A mensagem que você editou e ainda não salvou será substituída. Continuar?")) return;
-    setGerando(true);
-    const resultado = await onSugerir(rascunho);
-    setGerando(false);
-    if ("erro" in resultado) return avisar(resultado.erro);
-    mudar({ sugestaoIA: resultado.sugestaoIA, mensagens: resultado.mensagens });
+  async function excluirEtapa() {
+    if (!window.confirm(`Excluir a etapa ${rotuloDaEtapa(regra.codigo)}? Use quando ela surgiu por erro de digitação em uma planilha.`)) return;
+    setOcupado(true);
+    const erro = await onRemover(regra.codigo);
+    setOcupado(false);
+    if (erro) avisar(erro, 8000);
   }
 
   async function restaurar() {
-    if (!window.confirm("Voltar a Regra do Gestor e as mensagens ao último salvo? O que você editou ou gerou e não salvou será descartado.")) return;
+    if (!window.confirm("Voltar a Regra do Gestor e as mensagens ao último salvo? O que você editou e não salvou será descartado.")) return;
     setOcupado(true);
     const lista = await onRecarregar();
     setOcupado(false);
@@ -144,6 +148,35 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
     setOcupado(false);
     if (erro) avisar(erro);
   }
+
+  const marcar = (rotulo: string, ligado: boolean, aoMudar: (v: boolean) => void) => (
+    <label className="flex items-start gap-2 text-[13px] text-ink-primary dark:text-white">
+      <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-morar-primary" checked={ligado} onChange={(e) => aoMudar(e.target.checked)} />
+      <span>{rotulo}</span>
+    </label>
+  );
+
+  const numero = (rotulo: string, valor: number | undefined, max: number, aoMudar: (v: number) => void) => (
+    <label className="block">
+      <Rotulo>{rotulo}</Rotulo>
+      <input type="number" inputMode="numeric" min={1} max={max} className={SELETOR} value={valor || ""} onChange={(e) => aoMudar(Number(e.target.value))} />
+    </label>
+  );
+
+  const pessoa = (rotulo: string, uid: string | undefined, nome: string | undefined, aoMudar: (uid: string, nome: string) => void) => (
+    <label className="block min-w-0">
+      <Rotulo>{rotulo}</Rotulo>
+      <select className={cn(SELETOR, uid && "input-destaque")} value={uid ?? ""} onChange={(e) => aoMudar(e.target.value, colaboradores.find((x) => x.uid === e.target.value)?.nome ?? "")}>
+        <option value="">Mesmo colaborador da etapa</option>
+        {uid && !colaboradores.some((x) => x.uid === uid) && <option value={uid}>{nome} (inativo)</option>}
+        {colaboradores.map((x) => (
+          <option key={x.uid} value={x.uid}>
+            {x.nome} · {x.cargo}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 
   const seletorDeEtapa = (rotulo: string, valor: string, aoMudar: (v: string) => void, destacar = false) => (
     <label className="block min-w-0">
@@ -166,16 +199,20 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
 
   return (
     <article ref={artigo} className="surface-card scroll-mt-4 overflow-hidden">
-      <header className="card-header flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+      <header className={cn("card-header flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between", !aberto && "border-b-0")}>
+        <div className="flex min-w-0 flex-col items-start gap-1">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h2 className="rounded-full bg-morar-primary px-3 py-1 text-xs font-semibold text-white">{rotuloDaEtapa(regra.codigo)}</h2>
-          <span className={cn("badge", etapa.slaDias ? "badge-alerta" : "border-morar-field bg-white text-[#5A6560]")}>
-            {etapa.slaDias ? `SLA ${etapa.slaDias} ${etapa.slaDias === 1 ? "dia útil" : "dias úteis"}` : "Sem SLA"}
+          <span className={cn("badge", sla ? "badge-alerta" : "border-morar-field bg-white text-[#5A6560]")}>
+            {sla ? `SLA ${sla} ${sla === 1 ? "dia útil" : "dias úteis"}` : "Sem SLA"}
           </span>
+          {etapaParaRevisar(base) && <span className="badge badge-alerta">Etapa nova · Revisar regra</span>}
           {regra.codigo === "0.80" && (
             <span className="badge badge-critico">META: ZERAR 0.80</span>
           )}
           <span className="rounded-full bg-status-info/10 px-2 py-1 text-[11px] font-bold text-status-info">{rotuloDoCard(regra)}</span>
+          {alterado && !aberto && <span className="badge badge-alerta">Alterações não salvas</span>}
+        </div>
           {base.origem === ORIGEM_SUGERIDA ? (
             <span className="rounded-full bg-status-info/10 px-2 py-1 text-[11px] font-bold text-status-info">Sugerida pela IA · pode ajustar</span>
           ) : log ? (
@@ -186,14 +223,18 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
             <span className="rounded-full bg-surface-soft px-2 py-1 text-[11px] font-bold text-ink-muted dark:bg-white/10">{novo ? "Novo card (não salvo)" : "Sugestão padrão (não salva)"}</span>
           )}
         </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:w-[540px] xl:shrink-0">
-          {seletorDeEtapa("Próxima etapa", rascunho.proximaEtapa, (v) => mudar({ proximaEtapa: v }), true)}
-          {seletorDeEtapa("Se não continuar", rascunho.seNaoContinuar, (v) => mudar({ seNaoContinuar: v }))}
-        </div>
+        <Botao tom="editar" className="shrink-0 self-start px-3 sm:self-center" aria-expanded={aberto} aria-controls={corpo} onClick={onAlternar}>
+          <ChevronDown size={14} className={cn("transition-transform", aberto && "rotate-180")} /> {aberto ? "Recolher" : "Expandir"}
+        </Botao>
       </header>
 
-      <div className="flex flex-col gap-4 p-4 sm:p-5">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Escondido em vez de desmontado: recolher não descarta o que está sendo digitado. */}
+      <div id={corpo} className={aberto ? "flex flex-col gap-4 p-4 sm:p-5" : "hidden"}>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {seletorDeEtapa("Próxima etapa", rascunho.proximaEtapa, (v) => mudar({ proximaEtapa: v }), true)}
+        {seletorDeEtapa("Se não continuar", rascunho.seNaoContinuar, (v) => mudar({ seNaoContinuar: v }))}
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <label className="block">
           <Rotulo>Cargo</Rotulo>
           <select className={SELETOR} value={rascunho.cargo} onChange={(e) => mudar({ cargo: e.target.value as CargoRegra })}>
@@ -244,7 +285,67 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
             ))}
           </select>
         </label>
+        <label className="block">
+          <Rotulo>SLA da etapa (dias úteis)</Rotulo>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={999}
+            className={SELETOR}
+            placeholder="Sem SLA"
+            value={rascunho.slaDiasUteis || ""}
+            onChange={(e) => mudar({ slaDiasUteis: Number(e.target.value) })}
+          />
+        </label>
       </div>
+
+      <fieldset className="min-w-0">
+        <legend className="section-label mb-2">Quando esta etapa gera card na Fila Kanban</legend>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+          <div className={BLOCO}>
+            <h3 className="section-label">A) Na entrada da etapa</h3>
+            {marcar("Gerar card individual assim que a pasta entrar na etapa", g.naEntrada, (ligado) => mudar({ cardNaEntrada: ligado ? undefined : false }))}
+          </div>
+          <div className={BLOCO}>
+            <h3 className="section-label">B) Por tempo parado (dias na etapa)</h3>
+            {marcar("Acionar quando atingir X dias na etapa", !!rascunho.alertarPorDias, (ligado) =>
+              mudar(
+                ligado
+                  ? { alertarPorDias: true, diasParaAlerta: base.diasParaAlerta ?? DIAS_ALERTA_PADRAO, responsavelAlertaDias: base.responsavelAlertaDias ?? "", responsavelAlertaDiasNome: base.responsavelAlertaDiasNome ?? "" }
+                  : { alertarPorDias: undefined, diasParaAlerta: undefined, responsavelAlertaDias: undefined, responsavelAlertaDiasNome: undefined }
+              )
+            )}
+            {rascunho.alertarPorDias && (
+              <>
+                {numero("Dias úteis na etapa (repete a cada ciclo)", rascunho.diasParaAlerta, 999, (v) => mudar({ diasParaAlerta: v }))}
+                {pessoa("Responsável pelo alerta de dias", rascunho.responsavelAlertaDias, rascunho.responsavelAlertaDiasNome, (uid, nome) => mudar({ responsavelAlertaDias: uid, responsavelAlertaDiasNome: nome }))}
+              </>
+            )}
+          </div>
+          <div className={BLOCO}>
+            <h3 className="section-label">C) Por volume acumulado (lote)</h3>
+            {marcar("Gerar card resumo quando acumular mais de X pastas", !!rascunho.alertarPorVolume, (ligado) =>
+              mudar(
+                ligado
+                  ? { alertarPorVolume: true, limiteVolume: base.limiteVolume ?? LIMITE_VOLUME_PADRAO, responsavelAlertaVolume: base.responsavelAlertaVolume ?? "", responsavelAlertaVolumeNome: base.responsavelAlertaVolumeNome ?? "" }
+                  : { alertarPorVolume: undefined, limiteVolume: undefined, responsavelAlertaVolume: undefined, responsavelAlertaVolumeNome: undefined }
+              )
+            )}
+            {rascunho.alertarPorVolume && (
+              <>
+                {numero("Limite de pastas", rascunho.limiteVolume, 9999, (v) => mudar({ limiteVolume: v }))}
+                {pessoa("Responsável pelo alerta de volume", rascunho.responsavelAlertaVolume, rascunho.responsavelAlertaVolumeNome, (uid, nome) => mudar({ responsavelAlertaVolume: uid, responsavelAlertaVolumeNome: nome }))}
+              </>
+            )}
+          </div>
+        </div>
+        {!g.naEntrada && !rascunho.alertarPorDias && !rascunho.alertarPorVolume && (
+          <p role="alert" className="mt-2 rounded-md bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
+            Com os três desligados, as pastas desta etapa nunca viram card na Fila Kanban.
+          </p>
+        )}
+      </fieldset>
 
       {repetido && (
         <p role="alert" className="rounded-md border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
@@ -260,31 +361,13 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-3">
           <label className="flex flex-1 flex-col">
-            <span className="section-label mb-2 flex min-h-[36px] items-center">
-              1. O que o colaborador faz ({nomeDoCargoRegra(rascunho.cargo)}) · Regra do Gestor
-            </span>
+            <span className={TITULO}>1. O que o colaborador faz ({nomeDoCargoRegra(rascunho.cargo)}) · Regra do Gestor</span>
             <textarea className={AREA} value={rascunho.acao} onChange={(e) => mudar({ acao: e.target.value })} />
           </label>
-          <section aria-label="Sugestão da IA" aria-busy={gerando} className="surface-card overflow-hidden">
-            <div className="card-header flex flex-wrap items-center justify-between gap-2">
-              <h3 className="section-label">Sugestão da IA (baseada na regra acima)</h3>
-              <Botao tom="editar" className="px-3" onClick={gerarSugestao} disabled={ocupado || gerando || !rascunho.acao.trim()}>
-                <Sparkles size={14} strokeWidth={1.75} /> {gerando ? "Gerando…" : "Gerar sugestão com IA"}
-              </Botao>
-            </div>
-            <div className="max-h-48 overflow-y-auto p-3 text-[13px]">
-              {rascunho.sugestaoIA ? (
-                <p className="whitespace-pre-wrap break-words text-ink-primary dark:text-white">{rascunho.sugestaoIA}</p>
-              ) : (
-                <p className="text-ink-muted">Ainda sem sugestão. Escreva a regra acima e gere: a orientação aparece aqui e o modelo ao lado é refeito.</p>
-              )}
-            </div>
-            {sugestaoAntiga && <p className="card-footer">A regra mudou depois desta sugestão: gere de novo.</p>}
-          </section>
         </div>
         <div className="flex flex-col">
           <div className="mb-2 flex min-h-[36px] flex-wrap items-center justify-between gap-2">
-            <span className="section-label">2. O que falar para o corretor (Sugestão IA)</span>
+            <span className="section-label">2. O que falar para o corretor (Modelo / Diretriz)</span>
             {modos.length > 1 && (
               <div role="group" aria-label="Modo da mensagem" className="flex gap-1">
                 {modos.map((m) => (
@@ -321,23 +404,28 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         {alterado && <span className="mr-auto text-xs font-semibold text-status-warning">Alterações não salvas</span>}
+        {etapaParaRevisar(base) && (
+          <Botao tom="editar" onClick={excluirEtapa} disabled={ocupado}>
+            <Trash2 size={14} /> Excluir etapa
+          </Botao>
+        )}
         <Botao tom="editar" onClick={() => onNovoCard(regra.codigo)}>
           <Plus size={14} /> Novo card para esta etapa
         </Botao>
-        <Botao tom="editar" onClick={restaurar} disabled={ocupado || gerando}>
+        <Botao tom="editar" onClick={restaurar} disabled={ocupado}>
           <RotateCcw size={14} /> Restaurar padrão
         </Botao>
         <Botao tom="editar" onClick={() => setCopiando(true)} disabled={!mensagem}>
           <Copy size={14} /> Copiar Mensagem
         </Botao>
-        <Botao tom="verde" onClick={salvar} disabled={ocupado || gerando || repetido}>
+        <Botao tom="verde" onClick={salvar} disabled={ocupado || repetido || numeroInvalido}>
           <Save size={14} /> {ocupado ? "Salvando…" : "Salvar Card"}
         </Botao>
       </div>
 
       </div>
 
-      <footer className="card-footer flex flex-wrap items-center justify-between gap-2">
+      <footer className={aberto ? "card-footer flex flex-wrap items-center justify-between gap-2" : "hidden"}>
         <p className="min-w-0">
           {log ? `Última alteração: ${log.porNome}, ${formatDateTimeBR(log.em)} — ${log.resumo}` : "Nenhuma alteração registrada."}
         </p>

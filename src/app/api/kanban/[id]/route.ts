@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { etapaDoCatalogo } from "@/lib/etapas/catalogo";
+import { garantirEtapa } from "@/lib/server/etapas";
 import { autorizarKanban } from "@/lib/server/kanban";
 import { marcarChecklist, marcarDocumento } from "@/lib/server/pastas";
 import { respostaDeErro } from "@/lib/server/usuarios";
@@ -18,6 +19,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         ? NextResponse.json({ ok: true })
         : NextResponse.json({ erro: "Documento não encontrado nesta pasta." }, { status: 404 });
     }
+    if (typeof corpo?.etapa === "string") await garantirEtapa(getAdminDb(), corpo.etapa);
     const etapa = typeof corpo?.etapa === "string" ? etapaDoCatalogo(corpo.etapa) : undefined;
     if (!etapa || !Array.isArray(corpo?.marcados) || !/^[a-f0-9]{40}$/.test(params.id)) {
       return NextResponse.json({ erro: "Checklist inválido." }, { status: 400 });

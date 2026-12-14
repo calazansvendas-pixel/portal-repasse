@@ -1,5 +1,5 @@
 // Notas da colaboradora e o status "Aguardando". Módulo puro: usado pela tela, servidor e testes.
-import { etapaDoCatalogo } from "@/lib/etapas/catalogo";
+import { slaDaRegra, type Regra } from "@/lib/etapas/regras";
 import { somarDiasUteis } from "@/lib/kanban/diasUteis";
 import type { PastaOperacional } from "@/lib/kanban/pastas";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
@@ -15,13 +15,15 @@ export interface NotaOperacional {
 }
 
 export type StatusOperacional = "ATIVO" | "AGUARDANDO";
-export type MotivoRetorno = "PRAZO_VENCIDO" | "ETAPA_ALTERADA" | "OBSERVACAO_ALTERADA" | "LOTE_EXCLUIDO" | "MANUAL";
+export type MotivoRetorno = "PRAZO_VENCIDO" | "ETAPA_ALTERADA" | "OBSERVACAO_ALTERADA" | "LOTE_EXCLUIDO" | "LOTE_AUMENTOU" | "DIAS_NA_ETAPA" | "MANUAL";
 
 export const ROTULO_RETORNO: Record<MotivoRetorno, string> = {
   PRAZO_VENCIDO: "Voltou: prazo de espera vencido",
   ETAPA_ALTERADA: "Voltou: mudou de etapa",
   OBSERVACAO_ALTERADA: "Voltou: observação nova",
   LOTE_EXCLUIDO: "Voltou: planilha excluída",
+  LOTE_AUMENTOU: "Voltou: entraram pastas no lote",
+  DIAS_NA_ETAPA: "Voltou: dias parados na etapa",
   MANUAL: "Retomada manualmente",
 };
 
@@ -29,8 +31,8 @@ export const ROTULO_RETORNO: Record<MotivoRetorno, string> = {
 export const PRAZO_SEM_SLA_DIAS = 5;
 
 /** O prazo é gravado no card: feriado cadastrado depois não o muda. */
-export function prazoDeEspera(etapa: string, agora: string, feriados?: ReadonlySet<string>): { dias: number; prazoEm: string } {
-  const dias = etapaDoCatalogo(etapa)?.slaDias || PRAZO_SEM_SLA_DIAS;
+export function prazoDeEspera(etapa: string, agora: string, feriados?: ReadonlySet<string>, regra?: Pick<Regra, "codigo" | "slaDiasUteis">): { dias: number; prazoEm: string } {
+  const dias = slaDaRegra(regra ?? { codigo: etapa }) || PRAZO_SEM_SLA_DIAS;
   return { dias, prazoEm: somarDiasUteis(agora, dias, feriados) };
 }
 

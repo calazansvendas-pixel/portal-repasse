@@ -1,11 +1,12 @@
 // Mensagem ao corretor e resumo da pasta pelo Google Gemini. Só roda no servidor e só quando
 // GEMINI_API_KEY está configurada; qualquer falha devolve o texto das regras.
-import { etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa } from "@/lib/etapas/catalogo";
-import { mensagensSugeridas, modosDaEtapa, type Mensagens } from "@/lib/etapas/mensagens";
-import { LIMITE_TEXTO, type DadosRegra, type Regra } from "@/lib/etapas/regras";
-import { LINHAS_DA_ACAO, fraseGenerica, situacaoDaEntrada } from "@/lib/kanban/iaCard";
+import { etapaDoCatalogo, rotuloDaEtapa } from "@/lib/etapas/catalogo";
+import type { Regra } from "@/lib/etapas/regras";
+import type { AlertaDeLote } from "@/lib/kanban/loteVolume";
+import { diasUteisEntre } from "@/lib/kanban/diasUteis";
+import { cabeRessalva, orientacaoProibida, primeiroNome, prometeVirada, retornoEspecifico, situacaoDaEntrada, variante } from "@/lib/kanban/iaCard";
 import { checklistDoCard, type ChecklistDoCard } from "@/lib/kanban/checklist";
-import { dataHoraCurta, type PastaOperacional } from "@/lib/kanban/pastas";
+import { RESSALVA_LISTA_BASICA, dataHoraCurta, type PastaOperacional } from "@/lib/kanban/pastas";
 import { aplicarLigacao } from "@/lib/services/taskRouter";
 import { normalize, semDadosPessoais } from "@/lib/utils/texto";
 
@@ -25,17 +26,34 @@ export interface TextoDaPasta {
 
 const MODELO = "gemini-3.5-flash-lite";
 
+// Vale para a mensagem ao corretor e para a orientação ao colaborador.
+const QUEM_VIRA = `QUEM VIRA A ETAPA (regra crítica): no Portal de Repasse quem vira a etapa é o CORRETOR, não a equipe da Morar. É PROIBIDO dizer, ou orientar o colaborador a dizer ao corretor, que a equipe vai virar a etapa quando ele mandar os documentos. Única exceção: na conferência inicial (0.01 → 0.99), se o colaborador vir que o corretor já anexou todos os documentos obrigatórios e só esqueceu de virar, o colaborador vira e comunica o corretor.`;
+
+// Como um gestor fala com a equipe.
+const VOZ = `um gestor experiente falando direto com alguém da própria equipe: parágrafo único, corrido, de 3 a 4 linhas (no máximo 60 palavras), natural, amigável e específico. Sem lista, sem tópicos, sem título e sem copiar a regra: entenda o momento e diga, com as suas palavras, o que olhar, o que decidir e o que alinhar com o corretor. Varie a construção das frases. É PROIBIDO usar fórmulas como "Para destravar a pasta de", "Enviar ao corretor a mensagem abaixo" ou "anotar o retorno no card", e frases que serviriam para qualquer pasta. Exemplo de tom e fluidez (não copie as palavras): "Oi, Eliane! Dá uma olhada no cadastro do Rodrigo no Portal de Repasse e verifica se os documentos anexados (como o FICHACADASTRALRODRIGO.pdf) estão certinhos. Caso falte algum item do checklist, já solicita ao corretor e explica que, assim que a pasta estiver completa, ele precisa virar para a etapa de análise (0.99)."`;
+
+// Um ponto de partida por card, para os textos não saírem todos iguais.
+const ENFOQUES = [
+  "comece pelo que há para conferir no Portal",
+  "comece pelo que mudou ou chegou por último nesta pasta",
+  "comece pelo que ainda trava o andamento",
+  "comece por um convite direto à ação, em tom de parceria",
+  "comece pelo corretor: o que alinhar com ele agora",
+];
+
 const INSTRUCAO = `Você é uma colaboradora do repasse da Morar Construtora escrevendo no WhatsApp para um corretor parceiro, em português do Brasil. A colaboradora vai ler, copiar e enviar o seu texto.
 
-Tom: cordial, direto, parceiro e consultivo. Frases curtas. Comece com um "Olá!" simples. Nada de "Prezado", "Espero que esteja bem", "Venho por meio desta" ou outras frases de robô. Quem lê é o próprio corretor: trate-o por "você", nunca por "o corretor" ("como você avisou", e não "o corretor avisou"). Refira-se ao cliente pelo nome, sem presumir o gênero.
+Tom: agradável e claro, porém objetivo e com postura de cobrança: é uma cobrança educada, que diz o que falta e o que precisa ser feito, sem rodeios e sem pedir desculpas. Frases curtas. Comece com um "Olá!" simples. Nada de "Prezado", "Espero que esteja bem", "Venho por meio desta" ou outras frases de robô. Quem lê é o próprio corretor: trate-o por "você", nunca por "o corretor" ("como você avisou", e não "o corretor avisou"). Refira-se ao cliente pelo nome, sem presumir o gênero.
 
 REGRA NEGATIVA ABSOLUTA: a mensagem fala só do que FALTA. Nunca mencione o que já consta, foi enviado, anexado, recebido, inserido, preenchido ou alterado. São proibidas frases como "onde já consta...", "vimos que você anexou...", "recebemos o documento...", "considerando a alteração de dados cadastrais" e qualquer outra equivalente. Observação, motivo, anotação ou histórico que só registra algo já feito (ex.: "Incluso anexo: FICHACADASTRAL.pdf", "dados cadastrais alterados") é informação interna: serve apenas para você não cobrar o que já está lá, e não aparece na mensagem de forma nenhuma.
 
 A mensagem tem três partes:
-- "abertura": curta e direta, no máximo duas frases. Se há o que providenciar e "situacaoDaEntrada.tipo" é "entrada_nova", confirme que o cadastro do cliente foi conferido no Portal de Repasse e diga que segue o que ainda precisa ser providenciado. Se há o que providenciar e não é entrada nova, vá direto ao motivo atual (o que precisa ser ajustado agora). Se não há, diga em que pé está a etapa (siga "regraDaEtapa" e "mensagemBase"). De "observacaoDaPlanilha", "motivoDaPlanilha" e "anotacoesInternas", traga só o que ainda está por fazer: pendência, problema a corrigir, prazo, data ou combinado (ex.: o cliente só consegue enviar na sexta). Nunca narre o histórico.
+- "abertura": cordial, curta e direta, no máximo duas frases, situando o processo. Se há o que providenciar e "situacaoDaEntrada.tipo" é "entrada_nova", siga este modelo, com as suas palavras: "Olá! Identificamos o cadastro de [cliente] no Portal de Repasse e iniciamos a conferência dos documentos básicos." Não anuncie a lista (nada de "segue a lista" ou "ainda faltam"): o sistema escreve essa transição. Não fale em "lista básica" nem em documentos complementares: quando cabe, o sistema acrescenta essa ressalva. Se há o que providenciar e não é entrada nova, vá direto ao motivo atual (o que precisa ser ajustado agora). Se não há, diga em que pé está a etapa (siga "regraDaEtapa" e "mensagemBase"). De "observacaoDaPlanilha", "motivoDaPlanilha" e "anotacoesInternas", traga só o que ainda está por fazer: pendência, problema a corrigir, prazo, data ou combinado (ex.: o cliente só consegue enviar na sexta). Nunca narre o histórico.
   Na etapa 0.01, só quando é entrada nova, é a conferência inicial do cadastro e dos documentos básicos para a entrada da pasta: diga isso na abertura. Se a identificação estiver pendente, o tópico dela pede um documento de identificação válido com foto, de preferência RG ou CNH.
 - "topicos": só o que falta (curtos), um tópico curto por item. Quando "soOMotivoAtual" é false, inclua TODOS os itens de "documentos.pendentes", cada um com o seu "id". Quando é true, inclua SÓ o que a observação, o motivo ou as anotações atuais pedem (com o "id", se for item da lista); os demais pendentes ficam de fora. Dos "passos.pendentes", inclua só o que depende do corretor, reescrito como pedido a ele (também com o "id"); tarefas internas da equipe (conferir, registrar, acompanhar, encerrar) ficam de fora. Se a observação ou anotação detalha um item da lista (ex.: renda comprovada por extrato bancário), escreva o detalhe no texto desse item, sem criar outro; só uma pendência realmente nova entra sem "id". Na etapa 3.07, nunca diga só que há "um ajuste necessário": diga qual é, conforme a observação. "Virar a pasta" nunca é tópico: isso é o fechamento. Se não falta nada do corretor, devolva [].
-- "fechamento": se há o que o corretor enviar ou regularizar, pergunte se ele consegue fazer isso para darmos andamento e virar a pasta para "proximaEtapa". Se não há, diga o próximo passo conforme a regra da etapa. Sem "proximaEtapa", não fale em virar a pasta. O fechamento sempre diz qual é a ação; nunca "consegue fazer isso?".
+- "fechamento": se há o que o corretor enviar ou regularizar, peça com firmeza e educação que anexe os itens no Portal de Repasse e vire a pasta para "proximaEtapa" (é ele quem vira). Quando "soOMotivoAtual" é true (a pasta é um retorno), feche só pedindo o envio do ajuste e a virada no Portal. Se não há, diga o próximo passo conforme a regra da etapa. Sem "proximaEtapa", não fale em virar a pasta. O fechamento sempre diz qual é a ação; nunca "consegue fazer isso?".
+
+${QUEM_VIRA}
 
 Regras obrigatórias:
 1. Use somente os dados recebidos. Não suponha nem invente nada. Nunca diga que algo foi feito (por você, pela equipe ou pelo corretor: "ajustei", "enviamos", "já conferi") sem os dados dizerem isso: um pedido de ajuste não é um ajuste feito. Para o cliente, use o nome, sem "o cliente"/"a cliente".
@@ -43,15 +61,22 @@ Regras obrigatórias:
 3. Nunca cole a observação ou a anotação como um bloco, nem escreva "Observação:". Incorpore o fato em uma frase natural.
 4. As anotações são internas: aproveite só o fato que o corretor precisa saber. Não as cite, não mencione quem anotou, opiniões nem comentários sobre o corretor ou o cliente.
 5. Só diga que houve conversa por telefone se "falouPorTelefone" for true.
-6. Preserve os prazos, valores, taxas, ordem de assinatura e orientações de "mensagemBase" e "regraDaEtapa". Se "mensagemBase" começa com "Assunto:", mantenha essa linha no começo da abertura (é um e-mail).
+6. "regraDaEtapa" é a Regra do Gestor e "mensagemBase" é o modelo/diretriz do que falar ao corretor, os dois escritos no Painel das Etapas: leia os dois por inteiro e siga o que pedem (conteúdo, ênfase e tom), na "orientacao" e na mensagem. Preserve os prazos, valores, taxas, ordem de assinatura e orientações de "mensagemBase" e "regraDaEtapa". Se "mensagemBase" começa com "Assunto:", mantenha essa linha no começo da abertura (é um e-mail).
 7. Não cite empreendimento nem unidade: o cliente ainda não fechou a compra.
 8. "situacaoDosDocumentos" manda mais que "mensagemBase": o pedido de documentos do modelo só vale se houver pendentes.
 9. MOMENTO ATUAL (obrigatória): parta sempre de "regraDaEtapa" (a regra do gestor), mas adapte a "orientacao" e a mensagem ao que está acontecendo agora com o cliente, segundo "situacaoDaEntrada", "historico", "anotacoesInternas", "observacaoDaPlanilha" e "motivoDaPlanilha". Se "situacaoDaEntrada.tipo" for diferente de "entrada_nova" (a pasta voltou, avançou ou já está em andamento), NÃO repita o roteiro de primeira entrada (conferência inicial, apresentação do cadastro, lista genérica de boas-vindas), mesmo que "regraDaEtapa" ou "mensagemBase" o tragam: trate só o motivo atual do retorno ou da pendência. Havendo informações conflitantes, vale a mais recente. Se os dados não dizem o motivo do retorno, não invente um: peça à colaboradora, em "orientacao", que confira. A regra negativa absoluta continua valendo.
 
+Quando "tempoParado" vem preenchido, a pasta passou da meta de dias nesta etapa: diga em "orientacao" e na "abertura" há quantos dias ela está parada e cobre agilidade.
+
 Responda em JSON: {"abertura": string, "topicos": [{"id": string, "texto": string}], "fechamento": string, "orientacao": string[], "resumo": string[], "documentos": string[], "jaAnexados": string[]}
-- "orientacao": a "Ação a seguir" da colaboradora (não do corretor): de 1 a 3 instruções operacionais, cada uma com uma linha curta (até 15 palavras), começando por verbo. Diga o que fazer AGORA nesta pasta, partindo de "regraDaEtapa" e do que de fato falta ou voltou ("situacaoDaEntrada", "historico", observação, motivo e anotações): cite o documento, o problema, o prazo ou o sistema pelo nome. PROIBIDO preencher com frases que servem para qualquer pasta, como "Cobrar do corretor os documentos pendentes listados", "Acompanhar o envio para concluir a conferência inicial" ou "Orientar a virar a pasta para 0.99 após a inclusão dos arquivos". Sem saudação, sem explicar a etapa, sem repetir a lista inteira de documentos. Se não há nada específico a dizer, devolva [].
+- "orientacao": a "Ação a seguir", lida só pelo colaborador da Morar e nunca pelo corretor. Aqui você NÃO é quem escreve ao corretor: é ${VOZ} Devolva o parágrafo como único item da lista. Comece cumprimentando pelo nome que vem no campo "colaborador" (ex.: se o campo é "Eliane", comece com "Oi, Eliane!"); se o campo vier vazio, comece só com "Oi!". Nunca escreva a palavra "colaborador" como se fosse um nome. Siga o "enfoque" recebido. Pense no momento real: cruze "regraDaEtapa" com "cliente" (use o primeiro nome), "situacaoDaEntrada", "historico", observação, motivo, anotações, "arquivosAnexados" (cite o nome do arquivo e peça para conferir, não para cobrar) e o que está pendente no checklist. Se a pasta voltou ou avançou, fale do que aconteceu. Se "soOMotivoAtual" é true e há pendentes, lembre de conferir também os itens ainda sem marcação. Se "podeVirarSeJaEstiverCompleta" é true, diga que, caso esteja tudo anexado e o corretor só tenha esquecido de avançar, o próprio colaborador pode virar para 0.99 e avisar; fora disso, nunca mande o colaborador virar. Esta regra de tom vale só para "orientacao"; "mensagem" ao corretor continua separada, só com a cobrança ou o alinhamento com ele.
 - "resumo": em ordem cronológica, o que aconteceu com a pasta, uma frase por item.
 - "documentos": só documentos ou exigências que a observação ou o motivo da planilha pedem deste cliente e que não estão em "documentos.pendentes" nem em "documentos.concluidos", com nome curto (ex.: "DARF", "Carta de Concessão"). Registro interno, anexo já enviado, resumo de valores e pergunta interna não são exigência. Cada um também aparece em "topicos", sem "id", usando esse mesmo nome. Vazio se não houver.`;
+
+// Na importação a IA só prepara o trabalho do colaborador: a mensagem nasce no clique em "Gerar com IA".
+const SO_PREPARO = `
+
+PREPARO DO CARD (vale sobre o formato acima): a colaboradora ainda não conferiu o checklist. NÃO escreva mensagem ao corretor. Responda só com "orientacao", "resumo" e "documentos".`;
 
 const listaDeTextos = (v: unknown, maximo: number, tamanho: number) =>
   (Array.isArray(v) ? v : [])
@@ -69,9 +94,22 @@ const semOQueJaConsta = (texto: string) =>
     .map((linha) =>
       linha
         .split(/(?<=[.!?])\s+/)
-        .filter((frase) => !JA_CONSTA.test(normalize(frase)))
+        .filter((frase) => !JA_CONSTA.test(normalize(frase)) && !prometeVirada(frase))
         .join(" ")
     )
+    .join("\n")
+    .trim();
+
+// A transição para a lista é escrita aqui: se a IA também anunciar, a frase dela sai.
+const ANUNCIO_DA_LISTA = /\bsegue(m)? (a lista|os itens|o item|abaixo|o que)|\bainda falta(m)?\b|\bitens pendentes\b|\bdocumentos pendentes\b/;
+
+// A ressalva também é escrita aqui, e só quando cabe.
+const RESSALVA_DA_IA = /\blista basica\b|\bdocumentos complementares\b|\bcadastro inicial\b/;
+
+const semFrases = (texto: string, proibida: RegExp) =>
+  texto
+    .split("\n")
+    .map((linha) => linha.split(/(?<=[.!?:])\s+(?=\p{Lu})/u).filter((frase) => !proibida.test(normalize(frase))).join(" "))
     .join("\n")
     .trim();
 
@@ -83,7 +121,8 @@ function montar(
   cliente: string,
   anexados: Set<string>,
   entradaNova: boolean,
-  soOMotivoAtual: boolean
+  soOMotivoAtual: boolean,
+  comRessalva: boolean
 ): string {
   const parte = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const topicos = (Array.isArray(saida.topicos) ? saida.topicos : [])
@@ -94,40 +133,30 @@ function montar(
   const chaveDe = (s: string) => normalize(s).replace(/[^a-z0-9]+/g, " ").trim();
   // Item sem "id" que só repete o detalhe de outro tópico não vira linha nova.
   const unicos = topicos.filter((t) => t.id || !topicos.some((o) => o !== t && o.id && chaveDe(o.texto).includes(chaveDe(t.texto))));
-  const lista = [...unicos.map((t) => t.texto), ...(soOMotivoAtual ? [] : pendentes.filter((p) => !citados.has(p.id) && !anexados.has(p.id)).map((p) => p.nome))];
+  const esquecidos = soOMotivoAtual ? [] : pendentes.filter((p) => !citados.has(p.id) && !anexados.has(p.id)).map((p) => p.nome);
+  const lista = [...unicos.map((t) => t.texto), ...esquecidos];
   lista.push(...novos.filter((n) => !lista.some((t) => chaveDe(t).includes(chaveDe(n)))));
-  let abertura = semOQueJaConsta(parte(saida.abertura));
-  const fechamento = semOQueJaConsta(parte(saida.fechamento));
+  // "P…" é um passo da etapa; todo o resto é documento ou exigência.
+  const documental = esquecidos.length > 0 || novos.length > 0 || unicos.some((t) => !t.id.startsWith("P"));
+  let abertura = semFrases(semOQueJaConsta(parte(saida.abertura)), RESSALVA_DA_IA);
+  if (lista.length) abertura = semFrases(abertura, ANUNCIO_DA_LISTA);
+  const fechamento = semFrases(semOQueJaConsta(parte(saida.fechamento)), RESSALVA_DA_IA);
   if (!parte(saida.abertura) || !fechamento) throw new Error("Gemini sem mensagem");
   // Sobrou no máximo o cumprimento: entra a abertura padrão.
   if (abertura.length < 12) abertura = entradaNova ? `Olá! Conferimos o cadastro de ${cliente} no Portal de Repasse.` : `Olá! Sobre ${cliente}, segue o que precisamos agora.`;
-  return [abertura, lista.map((t) => `• ${t}`).join("\n"), fechamento].filter(Boolean).join("\n\n");
+  if (!lista.length) return [abertura, fechamento].join("\n\n");
+  const transicao = !documental
+    ? "Para avançarmos, precisamos do seguinte:"
+    : lista.length === 1
+      ? "Vimos que ainda falta um documento para avançarmos. Segue o item pendente:"
+      : "Vimos que ainda faltam alguns documentos para avançarmos. Segue a lista dos itens pendentes:";
+  return [abertura, `${transicao}\n${lista.map((t) => `• ${t}`).join("\n")}`, documental && comRessalva ? RESSALVA_LISTA_BASICA : "", fechamento].filter(Boolean).join("\n\n");
 }
 
-/** Sem o detalhe entre parênteses, para caber numa linha. */
-const nomeCurto = (nome: string) => nome.replace(/\s*\([^)]*\)/g, "").trim();
-
-/** O bloco "Ação a seguir" do card: no máximo três linhas, sobre esta pasta. */
-function acaoDoCard(
-  sugeridas: string[],
-  card: { anexados: string[]; arquivos: string[]; pendentes: string[]; soOMotivoAtual: boolean }
-): string[] {
-  const { anexados, arquivos, pendentes, soOMotivoAtual } = card;
-  const linhas: string[] = [];
-  if (anexados.length) {
-    // O nome do arquivo só vale quando há um para cada item; senão, o nome do item.
-    const nomes = arquivos.length === anexados.length ? arquivos : anexados.map(nomeCurto);
-    linhas.push(`Conferir ${nomes.join("; ")} no Portal e marcar no checklist${pendentes.length ? " antes de cobrar o restante" : ""}.`);
-  }
-  const aviso = soOMotivoAtual && pendentes.length ? `A mensagem trata só do motivo atual: confira ${pendentes.length} item(ns) sem marcação.` : "";
-  // Com anexo a conferir, essa é a ação: o que a IA acrescentaria fica para depois da conferência.
-  if (!anexados.length) linhas.push(...sugeridas.filter((f) => !fraseGenerica(f)));
-  if (!linhas.length && !soOMotivoAtual && pendentes.length) {
-    const resto = pendentes.length > 3 ? ` e mais ${pendentes.length - 3}` : "";
-    linhas.push(`Cobrar: ${pendentes.slice(0, 3).map(nomeCurto).join("; ")}${resto}.`);
-  }
-  // O aviso fecha o bloco e tem lugar garantido.
-  return aviso ? [...linhas.slice(0, LINHAS_DA_ACAO - 1), aviso] : linhas.slice(0, LINHAS_DA_ACAO);
+/** O parágrafo da IA; fórmula pronta ou virada indevida é descartado, e a tela usa o texto local. */
+function paragrafo(v: unknown): string {
+  const texto = listaDeTextos(Array.isArray(v) ? v : [v], 4, 600).join(" ").replace(/\s+/g, " ").slice(0, 700).replace(/^(Oi|Olá), colaborador(a)?!/i, "$1!");
+  return orientacaoProibida(texto) ? "" : texto;
 }
 
 /** null = a IA está ocupada (limite ou sobrecarga). Qualquer outra falha é lançada. */
@@ -139,7 +168,7 @@ async function chamarGemini(chave: string, instrucao: string, dados: unknown): P
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: instrucao }] },
       contents: [{ role: "user", parts: [{ text: JSON.stringify(dados) }] }],
-      generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
+      generationConfig: { temperature: 0.5, responseMimeType: "application/json" },
     }),
   });
   if (res.status === 429 || res.status === 503) {
@@ -156,7 +185,7 @@ export async function gerarComIA(
   regra: Regra,
   falouPorTelefone: boolean,
   reserva: Omit<TextoDaPasta, "origem">,
-  contexto: { checklist?: ChecklistDoCard; mensagemBase?: string; proximaEtapa?: string } = {}
+  contexto: { checklist?: ChecklistDoCard; mensagemBase?: string; proximaEtapa?: string; responsavel?: string; somenteAcao?: boolean; tempoParado?: { diasUteisNaEtapa: number; meta: number } } = {}
 ): Promise<TextoDaPasta> {
   const chave = process.env.GEMINI_API_KEY;
   if (!chave) return { ...reserva, origem: "regras" };
@@ -168,12 +197,16 @@ export async function gerarComIA(
   const livre = (v: string | undefined) => semDadosPessoais(v ?? "");
   const situacao = situacaoDaEntrada(pasta);
   // Pasta que voltou ou avançou, com motivo registrado: o resto do checklist não é cobrado de novo.
-  const soOMotivoAtual =
-    (situacao.tipo === "retornou" || situacao.tipo === "avancou") &&
-    !!(pasta.observacao?.trim() || pasta.motivo?.trim() || pasta.notasOperacionais?.some((n) => n.etapaCodigo === pasta.etapa));
+  const soOMotivoAtual = retornoEspecifico(pasta);
+  const registros = [pasta.observacao, pasta.motivo, ...pasta.historicoImportacoes.map((h) => h.observacao), ...(pasta.notasOperacionais ?? []).map((n) => n.texto)];
+  const arquivos = [...new Set(registros.flatMap((t) => (t ?? "").match(/[^\s:;,()]+\.(?:pdf|jpe?g|png|docx?)\b/gi) ?? []))];
   // Vai só o necessário para a mensagem: nada de renda, CPF ou telefone.
   const dados = {
     cliente: pasta.cliente,
+    colaborador: primeiroNome(contexto.responsavel ?? ""),
+    enfoque: ENFOQUES[variante(pasta.id || pasta.cliente, ENFOQUES.length)],
+    arquivosAnexados: arquivos,
+    podeVirarSeJaEstiverCompleta: pasta.etapa === "0.01" && regra.proximaEtapa === "0.99",
     etapaAtual: rotuloDaEtapa(pasta.etapa),
     proximaEtapa: proxima || null,
     seNaoContinuar: regra.seNaoContinuar || null,
@@ -196,15 +229,16 @@ export async function gerarComIA(
     anotacoesInternas: (pasta.notasOperacionais ?? []).slice(-30).map((n) => ({ quando: dataHoraCurta(n.criadoEm), etapa: n.etapaCodigo, texto: livre(n.texto) })),
     falouPorTelefone,
     soOMotivoAtual,
+    // Só quando o alerta de dias parados disparou: a cobrança é por agilidade.
+    tempoParado: contexto.tempoParado ?? null,
     historico: pasta.historicoImportacoes.slice(-40).map((h) => ({ quando: dataHoraCurta(h.dataHora), etapa: rotuloDaEtapa(h.etapa), observacao: livre(h.observacao) })),
     mensagemBase: livre(contexto.mensagemBase ?? reserva.mensagem),
   };
   try {
-    const saida = await chamarGemini(chave, INSTRUCAO, dados);
+    const saida = await chamarGemini(chave, contexto.somenteAcao ? INSTRUCAO + SO_PREPARO : INSTRUCAO, dados);
     if (!saida) return { ...reserva, origem: "regras", limite: true };
     const documentos = listaDeTextos(saida.documentos, 8, 80);
     // A IA só pode tirar um pendente da lista se o card registra algum anexo.
-    const registros = [pasta.observacao, pasta.motivo, ...pasta.historicoImportacoes.map((h) => h.observacao), ...(pasta.notasOperacionais ?? []).map((n) => n.texto)];
     const temAnexo = registros.some((t) => /anex/.test(normalize(t ?? "")));
     const marcados = temAnexo ? listaDeTextos(saida.jaAnexados, 20, 8) : [];
     // A IA não reconhece a ficha anexada todas as vezes: essa não depende dela.
@@ -212,15 +246,13 @@ export async function gerarComIA(
       registros.some((t) => /anexo\b[^\n]*ficha[ _-]?cadastral/.test(normalize(t ?? ""))) &&
       !/(apresentar|enviar|falta|ajustar|corrigir|atualizar|preencher|assinar)[^.]*\bficha/.test(normalize(`${pasta.motivo ?? ""}. ${pasta.observacao}`));
     const anexados = documentosPendentes.filter((d) => marcados.includes(d.id) || (fichaAnexada && d.nome.startsWith("Ficha da Morar")));
-    const mensagem = aplicarLigacao(montar(saida, documentosPendentes, documentos, pasta.cliente, new Set(anexados.map((d) => d.id)), situacao.tipo === "entrada_nova", soOMotivoAtual), falouPorTelefone);
+    const mensagem = contexto.somenteAcao
+      ? ""
+      : aplicarLigacao(montar(saida, documentosPendentes, documentos, pasta.cliente, new Set(anexados.map((d) => d.id)), situacao.tipo === "entrada_nova", soOMotivoAtual, cabeRessalva(pasta)), falouPorTelefone);
     const resumo = listaDeTextos(saida.resumo, 30, 400);
-    const arquivos = [...new Set(registros.flatMap((t) => (t ?? "").match(/[^\s:;,()]+\.(?:pdf|jpe?g|png|docx?)\b/gi) ?? []))];
-    const orientacao = acaoDoCard(listaDeTextos(saida.orientacao, 4, 160), {
-      anexados: anexados.map((d) => d.nome),
-      arquivos,
-      pendentes: documentosPendentes.filter((d) => !anexados.includes(d)).map((d) => d.nome),
-      soOMotivoAtual,
-    });
+    const texto = paragrafo(saida.orientacao);
+    const orientacao = texto ? [texto] : [];
+    if (contexto.somenteAcao && !orientacao.length && !resumo.length && !documentos.length) throw new Error("Gemini sem preparo");
     return { mensagem, resumo: resumo.length ? resumo : reserva.resumo, origem: "ia", documentos, orientacao };
   } catch (erro) {
     console.error("[ia] usando as regras:", erro instanceof Error ? erro.message : erro);
@@ -228,55 +260,34 @@ export async function gerarComIA(
   }
 }
 
-const INSTRUCAO_REGRA = `Você apoia o gestor do repasse da Morar Construtora a transformar a regra de uma etapa em orientação prática. Escreva em português do Brasil.
+const INSTRUCAO_LOTE = `Você é uma colaboradora do repasse da Morar Construtora escrevendo no WhatsApp para o correspondente, em português do Brasil, para cobrar agilidade em um lote de pastas paradas na mesma etapa.
+Siga "regraDaEtapa" (a Regra do Gestor) e aproveite de "modeloDoGestor" só o tom e as orientações que servem a um lote; não copie campos entre chaves.
+Responda só com JSON: {"abertura": "...", "fechamento": "..."}.
+- "abertura": 1 ou 2 frases começando por "Olá!", dizendo quantas pastas estão paradas e em qual etapa. Tom cordial, objetivo e de cobrança.
+- "fechamento": 1 frase pedindo prioridade e um retorno.
+A lista dos clientes entra sozinha entre os dois textos: não escreva nomes, lista nem tópicos. Não invente prazos, valores nem promessas, e não diga que a equipe vai virar a etapa.`;
 
-Você recebe a "regraDoGestor" (a diretriz oficial: ela manda em tudo) e os dados da etapa. "modeloPadrao" é só referência de formato, prazos, taxas e ordem de assinatura: onde divergir da regra do gestor, vale a regra do gestor.
-
-Responda em JSON: {"orientacao": string[], "mensagens": {"<id do modo>": string}}
-- "orientacao": de 2 a 6 passos curtos, na ordem de execução, dizendo ao colaborador o que conferir e fazer, inclusive o que fazer quando a pasta volta para a etapa e quando deve ser virada. Não invente prazo, valor, documento ou sistema que não esteja nos dados.
-- "mensagens": para cada item de "modos", o modelo de mensagem de WhatsApp ao corretor, curto, cordial e direto, começando com "Olá!" e terminando com o que se pede dele. Trate o corretor por "você". Use {cliente} no lugar do nome, sem presumir gênero. Os únicos outros campos permitidos são {financiamento}, {taxaMCMV} e {taxaSBPE}; {unidade} e {empreendimento} só onde o "modeloPadrao" já os usa. Não diga que houve ligação, nem que algo foi feito ou aprovado sem a regra dizer. Se o "modeloPadrao" começa com "Assunto:", mantenha essa linha (é um e-mail).`;
-
-const CAMPOS_DO_MODELO = /^\{(cliente|financiamento|taxaMCMV|taxaSBPE|unidade|empreendimento)\}$/;
-
-export interface SugestaoDeRegra {
-  sugestaoIA: string;
-  mensagens: Mensagens;
-}
-
-/** Painel das 26 Etapas: orientação e modelos a partir da regra que o gestor escreveu. Não grava nada. */
-export async function sugerirRegra(
-  regra: Pick<DadosRegra, "codigo" | "acao" | "cargo" | "proximaEtapa" | "seNaoContinuar">
-): Promise<SugestaoDeRegra | { erro: string; status: number }> {
+/** Abertura e fechamento da mensagem do lote. Nenhum dado de cliente vai para a IA. */
+export async function gerarTextoDoLote(alerta: AlertaDeLote): Promise<{ abertura: string; fechamento: string; origem: "ia" | "regras"; limite?: boolean }> {
+  const reserva = { abertura: "", fechamento: "", origem: "regras" as const };
   const chave = process.env.GEMINI_API_KEY;
-  if (!chave) return { erro: "A IA não está configurada neste ambiente.", status: 503 };
-  const etapa = etapaDoCatalogo(regra.codigo)!;
-  const destino = (d: string) => (d && etapaDoCatalogo(d) ? rotuloDaEtapa(d) : d || null);
-  const modos = modosDaEtapa(regra.codigo);
-  const falha = { erro: "A IA não respondeu como esperado. Tente de novo.", status: 502 };
+  if (!chave) return reserva;
   try {
-    const saida = await chamarGemini(chave, INSTRUCAO_REGRA, {
-      etapa: rotuloDaEtapa(regra.codigo),
-      cargo: nomeDoCargoRegra(regra.cargo),
-      slaEmDiasUteis: etapa.slaDias || null,
-      proximaEtapa: destino(regra.proximaEtapa),
-      seNaoContinuar: destino(regra.seNaoContinuar),
-      regraDoGestor: semDadosPessoais(regra.acao),
-      modos,
-      modeloPadrao: mensagensSugeridas(regra.codigo),
+    const saida = await chamarGemini(chave, INSTRUCAO_LOTE, {
+      etapa: rotuloDaEtapa(alerta.codigo),
+      totalDePastas: alerta.pastas.length,
+      diasUteisDaMaisAntiga: diasUteisEntre(alerta.pastas[0].etapaDesde, new Date()),
+      regraDaEtapa: alerta.regra.acao,
+      modeloDoGestor: Object.values(alerta.regra.mensagens ?? {})[0] ?? "",
     });
-    if (!saida) return { erro: "A IA está ocupada agora. Aguarde um minuto e tente de novo.", status: 429 };
-    const passos = listaDeTextos(saida.orientacao, 6, 300);
-    const recebidas = (saida.mensagens ?? {}) as Record<string, unknown>;
-    const mensagens: Mensagens = {};
-    for (const { id } of modos) {
-      const texto = typeof recebidas[id] === "string" ? (recebidas[id] as string).trim().slice(0, LIMITE_TEXTO) : "";
-      if (!texto || (texto.match(/\{[^}]*\}/g) ?? []).some((campo) => !CAMPOS_DO_MODELO.test(campo))) return falha;
-      mensagens[id] = texto;
-    }
-    if (!passos.length) return falha;
-    return { sugestaoIA: passos.map((p) => `• ${p.replace(/^[•\-*]\s*/, "")}`).join("\n"), mensagens };
+    if (!saida) return { ...reserva, limite: true };
+    const frase = (v: unknown) => listaDeTextos([v], 1, 400).join(" ").replace(/\s+/g, " ").trim();
+    const abertura = frase(saida.abertura);
+    const fechamento = frase(saida.fechamento);
+    if (!abertura || !fechamento || /[{}]/.test(abertura + fechamento) || prometeVirada(`${abertura} ${fechamento}`)) throw new Error("Gemini sem texto do lote");
+    return { abertura, fechamento, origem: "ia" };
   } catch (erro) {
-    console.error("[ia] sugestão de regra:", erro instanceof Error ? erro.message : erro);
-    return falha;
+    console.error("[ia] lote pelas regras:", erro instanceof Error ? erro.message : erro);
+    return reserva;
   }
 }

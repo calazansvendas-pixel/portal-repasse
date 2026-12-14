@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth/AuthContext";
-import type { DadosRegra, Regra } from "@/lib/etapas/regras";
+import { sincronizarEtapas, type DadosRegra, type Regra } from "@/lib/etapas/regras";
 
 export type ResultadoSalvar = { regra: Regra } | { erro: string; conflito: boolean };
 
@@ -51,6 +51,7 @@ export function useRegrasEtapas() {
   const recarregar = useCallback(async (): Promise<Regra[] | null> => {
     try {
       const json = await chamar("", "GET");
+      sincronizarEtapas(json.regras);
       setRegras(json.regras);
       setColaboradores(json.colaboradores);
       setPracas(json.pracas);
@@ -82,14 +83,6 @@ export function useRegrasEtapas() {
     }
   }
 
-  async function sugerir(regra: DadosRegra): Promise<{ sugestaoIA: string; mensagens: DadosRegra["mensagens"] } | { erro: string }> {
-    try {
-      return await chamar("", "POST", regra);
-    } catch (e) {
-      return { erro: mensagemDe(e) };
-    }
-  }
-
   /** Devolve a mensagem de erro, se houver. */
   async function remover(id: string): Promise<string | null> {
     try {
@@ -109,7 +102,6 @@ export function useRegrasEtapas() {
     erro,
     recarregar,
     salvar,
-    sugerir,
     remover,
   };
 }

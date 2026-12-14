@@ -10,14 +10,34 @@ export const ETAPAS_ENCERRADAS = ["0.15", "3.99", "9.09"];
 /** Depois de tantas falhas, o card só volta à IA numa próxima importação. */
 export const TENTATIVAS_IA = 3;
 
-/** "Ação a seguir" cabe em poucas linhas. */
-export const LINHAS_DA_ACAO = 3;
-
 // Frases que servem para qualquer card e, por isso, não dizem nada sobre este.
 const FRASE_GENERICA =
   /cobrar (do |ao |o )?(corretor )?(os |dos )?documentos (pendentes|listados)|acompanhar o (envio|retorno)\b.*conferencia|concluir a conferencia inicial|orientar.*\bvirar a pasta|virar a pasta.*\bapos (a )?(inclusao|insercao|anexacao|envio) dos? (arquivos?|documentos?)/;
 
 export const fraseGenerica = (frase: string) => FRASE_GENERICA.test(normalize(frase));
+
+/** Versão do texto de "Ação a seguir". O gravado em formato anterior não vai para a tela. */
+export const FORMATO_DA_ACAO = 2;
+
+// Quem vira a etapa no Portal é o corretor: a equipe não promete virar.
+const VIRADA_PELA_EQUIPE = /\b(viramos|viraremos|virarmos|vamos virar|iremos virar|(a equipe|a gente|a morar) (vai |ira )?(virar|vira))\b/;
+
+export const prometeVirada = (frase: string) => VIRADA_PELA_EQUIPE.test(normalize(frase));
+
+// Fórmulas que a orientação ao colaborador não pode repetir.
+const FORMULA = /para destravar|mensagem abaixo|anotar o retorno no card/;
+
+/** Parágrafo que não pode ir para a tela: fórmula pronta, frase genérica ou virada fora de hora. */
+export const orientacaoProibida = (texto: string) =>
+  FORMULA.test(normalize(texto)) || fraseGenerica(texto) || prometeVirada(texto) || /(^|[.!?] )(vire|virar)\b/.test(normalize(texto));
+
+export const primeiroNome = (nome: string) => {
+  const primeiro = nome.trim().split(/\s+/)[0] ?? "";
+  return primeiro.charAt(0).toLocaleUpperCase("pt-BR") + primeiro.slice(1).toLocaleLowerCase("pt-BR");
+};
+
+/** Número estável a partir de um texto, para variar a redação entre um card e outro. */
+export const variante = (texto: string, opcoes: number) => parseInt(hashTexto(texto).slice(0, 8), 16) % opcoes;
 
 export interface IaMeta {
   /** Conteúdo da planilha (etapa, observação e motivo) a que o texto responde. */
@@ -28,6 +48,8 @@ export interface IaMeta {
   falouPorTelefone: boolean;
   geradaEm: string;
   resumo: string[];
+  /** Ver `FORMATO_DA_ACAO`. */
+  formato?: number;
 }
 
 export interface IaPendente {
@@ -118,6 +140,15 @@ export interface SituacaoDaEntrada {
   /** As etapas por onde passou, em ordem, sem repetir a consecutiva. */
   trajetoria: string[];
 }
+
+/** A pasta voltou ou avançou com um motivo registrado: a cobrança trata só dele. */
+export function retornoEspecifico(p: Omit<Parameters<typeof situacaoDaEntrada>[0], "notasOperacionais"> & { motivo?: string; observacao?: string; notasOperacionais?: { etapaCodigo: string }[] }): boolean {
+  const { tipo } = situacaoDaEntrada(p);
+  return (tipo === "retornou" || tipo === "avancou") && !!(p.observacao?.trim() || p.motivo?.trim() || p.notasOperacionais?.some((n) => n.etapaCodigo === p.etapa));
+}
+
+/** "Lista básica para o cadastro inicial" só faz sentido na conferência inicial ou sem retorno específico. */
+export const cabeRessalva = (p: Parameters<typeof retornoEspecifico>[0]) => p.etapa === "0.01" || !retornoEspecifico(p);
 
 export function situacaoDaEntrada(p: {
   etapa: string;

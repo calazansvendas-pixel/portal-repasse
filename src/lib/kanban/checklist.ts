@@ -1,7 +1,6 @@
 // O que já foi feito e o que falta no checklist do card. Módulo puro: tela, servidor e testes.
-import { etapaDoCatalogo } from "@/lib/etapas/catalogo";
 import { documentosDaPasta } from "@/lib/kanban/documentos";
-import { chaveChecklist, type PastaOperacional } from "@/lib/kanban/pastas";
+import type { PastaOperacional } from "@/lib/kanban/pastas";
 
 export interface Separados {
   pendentes: string[];
@@ -10,7 +9,7 @@ export interface Separados {
 
 export interface ChecklistDoCard {
   documentos: Separados;
-  /** Passos da etapa: tarefas da equipe. */
+  /** Tarefas da equipe: não entram mais no checklist, a lista vem sempre vazia. */
   passos: Separados;
 }
 
@@ -23,7 +22,7 @@ const separar = (todos: string[], feitos: unknown): Separados => {
  * O checklist da pasta. `tela` é o que a colaboradora está vendo marcado; sem ele, vale o que está
  * gravado. Só entram itens que a pasta realmente tem.
  */
-export function checklistDoCard(pasta: PastaOperacional, tela?: { documentos?: { concluidos?: unknown }; passos?: { concluidos?: unknown } } | null): ChecklistDoCard {
+export function checklistDoCard(pasta: PastaOperacional, tela?: { documentos?: { concluidos?: unknown } } | null): ChecklistDoCard {
   const documentos = documentosDaPasta(pasta);
   const baixados = new Set(pasta.checklist?.documentos ?? []);
   return {
@@ -31,6 +30,6 @@ export function checklistDoCard(pasta: PastaOperacional, tela?: { documentos?: {
       documentos.map((d) => d.texto),
       tela?.documentos?.concluidos ?? documentos.filter((d) => baixados.has(d.id)).map((d) => d.texto)
     ),
-    passos: separar(etapaDoCatalogo(pasta.etapa)?.passos ?? [], tela?.passos?.concluidos ?? pasta.checklist?.[chaveChecklist(pasta.etapa)]),
+    passos: { pendentes: [], concluidos: [] },
   };
 }

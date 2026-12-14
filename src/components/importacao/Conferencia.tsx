@@ -11,6 +11,8 @@ export interface PlanilhaConferida {
   nomeArquivo: string;
   leitura: Leitura;
   itens: ItemPrevia[];
+  /** "código - nome" das etapas que a importação vai criar. */
+  etapasNovas: string[];
 }
 
 const LINHAS_NA_PREVIA = 100;
@@ -29,7 +31,7 @@ interface Props {
 }
 
 /** Resumo de conferência: mostra o que será feito antes de gravar. */
-export function Conferencia({ planilha: { nomeArquivo, leitura, itens }, gravando, onConfirmar, onCancelar }: Props) {
+export function Conferencia({ planilha: { nomeArquivo, leitura, itens, etapasNovas }, gravando, onConfirmar, onCancelar }: Props) {
   const quantas = (s: ItemPrevia["situacao"]) => itens.filter((i) => i.situacao === s).length;
   const repetidas = leitura.linhas.length - itens.length;
 
@@ -49,6 +51,13 @@ export function Conferencia({ planilha: { nomeArquivo, leitura, itens }, gravand
             ["Mesma etapa (só observação)", quantas("mesma")],
           ]}
         />
+
+        {etapasNovas.length > 0 && (
+          <p role="status" className="rounded-md border border-status-info/30 bg-status-info/10 p-3 text-xs text-ink-primary dark:text-white">
+            <b>Etapa(s) nova(s) detectada(s) e incluída(s) automaticamente com regra padrão:</b> {etapasNovas.join("; ")} (você poderá personalizar no Painel das
+            Etapas).
+          </p>
+        )}
 
         {(leitura.ignoradas.length > 0 || repetidas > 0) && (
           <div className="rounded-md border border-status-warning/40 bg-status-warning/10 p-3 text-xs text-ink-primary dark:text-white">

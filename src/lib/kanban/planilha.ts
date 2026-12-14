@@ -1,11 +1,13 @@
 // Transforma as linhas de uma planilha (Excel ou texto, já lidas como matriz) em pastas.
 // Módulo puro: não depende da biblioteca de Excel.
-import { ETAPAS_26, etapaDoCatalogo } from "@/lib/etapas/catalogo";
+import { CODIGO_DE_ETAPA, ETAPAS_26, etapaDaBase, etapaDoCatalogo } from "@/lib/etapas/catalogo";
 import { normalize } from "@/lib/utils/texto";
 
 export interface LinhaImportada {
-  /** Código de uma das 26 etapas. */
+  /** Código da etapa. */
   etapa: string;
+  /** Só em etapa fora do catálogo base: o nome que veio na planilha. */
+  etapaNome?: string;
   /** "Número" da pasta no portal: a identidade dela. "" quando a planilha não traz. */
   numero: string;
   cliente: string;
@@ -138,6 +140,17 @@ export function codigoDaCelula(v: unknown): string {
   return ETAPAS_26.find((x) => normalize(x.nome) === nome)?.codigo ?? "";
 }
 
+/**
+ * A etapa de uma linha. Além das conhecidas, aceita qualquer "<código> - <descrição>": a importação
+ * cria a etapa. Código sem descrição e desconhecido continua de fora (null).
+ */
+export function etapaDaCelula(v: unknown): { etapa: string; etapaNome?: string } | null {
+  const conhecida = codigoDaCelula(v);
+  if (conhecida) return etapaDaBase(conhecida) ? { etapa: conhecida } : { etapa: conhecida, etapaNome: etapaDoCatalogo(conhecida)!.nome };
+  const m = texto(v).match(/^(\d{1,2})\s*[.,]\s*(\d{2,3})\s*[-–—:]\s*(\p{L}.*)$/u);
+  return m ? { etapa: `${Number(m[1])}.${m[2]}`, etapaNome: m[3].trim().slice(0, 120) } : null;
+}
+
 /** "R$ 6.500,00", "6500.50" ou número. */
 export function lerValor(v: unknown): number | null {
   if (typeof v === "number") return Number.isFinite(v) && v >= 0 ? v : null;
@@ -215,14 +228,14 @@ export function lerMatriz(matriz: unknown[][]): Leitura | null {
     if (linha.every((c) => !texto(c))) continue;
     const valor = (c: Coluna) => (mapa[c] === undefined ? "" : linha[mapa[c]!]);
     const cliente = texto(valor("cliente"));
-    const etapa = codigoDaCelula(valor("etapa"));
+    const etapa = etapaDaCelula(valor("etapa"));
     if (!cliente) ignoradas.push({ linha: i + 1, motivo: "sem nome do cliente" });
     else if (!etapa) ignoradas.push({ linha: i + 1, motivo: `etapa não reconhecida: "${texto(valor("etapa")) || "vazia"}"` });
     else {
       const bloco = texto(valor("bloco"));
       const unidade = texto(valor("unidade"));
       linhas.push({
-        etapa,
+        ...etapa,
         numero: texto(valor("numero")),
         cliente,
         empreendimento: texto(valor("empreendimento")),
@@ -251,9 +264,11 @@ export function limparLinha(bruto: unknown): LinhaImportada | null {
   const numero = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
   const etapa = curto(d.etapa, 10);
   const cliente = curto(d.cliente);
-  if (!cliente || !etapaDoCatalogo(etapa)) return null;
+  const etapaNome = curto(d.etapaNome, 120).replace(/\s+/g, " ");
+  if (!cliente || !(etapaDoCatalogo(etapa) || (CODIGO_DE_ETAPA.test(etapa) && etapaNome))) return null;
   return {
     etapa,
+    ...(etapaNome && !etapaDaBase(etapa) ? { etapaNome } : {}),
     numero: curto(d.numero, 60),
     cliente,
     empreendimento: curto(d.empreendimento),

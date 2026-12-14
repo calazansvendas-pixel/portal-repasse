@@ -38,7 +38,7 @@ export default function ImportarPlanilhaPage() {
         const exemplo = leitura.ignoradas[0];
         throw new Error(`Nenhuma linha pôde ser importada${exemplo ? ` (ex.: linha ${exemplo.linha}, ${exemplo.motivo})` : ": a planilha está vazia"}.`);
       }
-      setPlanilha({ nomeArquivo: arquivo.name, leitura, itens: await conferir(arquivo.name, leitura.linhas) });
+      setPlanilha({ nomeArquivo: arquivo.name, leitura, ...(await conferir(arquivo.name, leitura.linhas)) });
     } catch (e) {
       setErro(mensagemDe(e));
     } finally {

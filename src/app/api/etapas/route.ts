@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { rotuloDoPerfil, statusDoPerfil } from "@/lib/auth/cargos";
 import { temMenu } from "@/lib/auth/menus";
+import { CODIGO_DE_ETAPA } from "@/lib/etapas/catalogo";
 import { chaveNome, lerDadosRegra } from "@/lib/etapas/regras";
 import { PRACAS_OFICIAIS } from "@/lib/pracas";
 import { autenticar, type Autenticado } from "@/lib/server/autenticar";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
-import { listarRegras, removerExcecao, salvarRegra } from "@/lib/server/etapas";
-import { sugerirRegra } from "@/lib/server/ia";
+import { listarRegras, removerEtapaNova, removerExcecao, salvarRegra } from "@/lib/server/etapas";
 import { lerUsuarios, respostaDeErro } from "@/lib/server/usuarios";
 
 export const runtime = "nodejs";
@@ -46,22 +46,6 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** Gera (sem gravar) a sugestão da IA a partir da regra do gestor que está na tela. */
-export async function POST(req: NextRequest) {
-  try {
-    const auth = await autorizar(req);
-    if (auth instanceof NextResponse) return auth;
-    const dados = lerDadosRegra(await req.json().catch(() => null));
-    if (typeof dados === "string") return NextResponse.json({ erro: dados }, { status: 400 });
-    if (!dados.acao) return NextResponse.json({ erro: "Escreva primeiro a Regra do Gestor." }, { status: 400 });
-    const sugestao = await sugerirRegra(dados);
-    if ("erro" in sugestao) return NextResponse.json({ erro: sugestao.erro }, { status: sugestao.status });
-    return NextResponse.json(sugestao);
-  } catch (error) {
-    return respostaDeErro("etapas/POST", error);
-  }
-}
-
 export async function PUT(req: NextRequest) {
   try {
     const auth = await autorizar(req);
@@ -76,12 +60,20 @@ export async function PUT(req: NextRequest) {
     if (versao !== null && typeof versao !== "string") {
       return NextResponse.json({ erro: "Esta tela está desatualizada. Atualize a página antes de salvar." }, { status: 400 });
     }
+    await listarRegras(getAdminDb());
     const dados = lerDadosRegra(corpo?.regra);
     if (typeof dados === "string") return NextResponse.json({ erro: dados }, { status: 400 });
     if (dados.colaboradorId) {
       const pessoa = (await lerUsuarios()).find((u) => u.uid === dados.colaboradorId && u.ativo === true && statusDoPerfil(u) === "ativo");
       if (!pessoa) return NextResponse.json({ erro: "O colaborador escolhido não está ativo." }, { status: 400 });
       dados.colaboradorNome = pessoa.nome;
+    }
+    for (const campo of ["responsavelAlertaDias", "responsavelAlertaVolume"] as const) {
+      const uid = dados[campo];
+      if (!uid) continue;
+      const pessoa = (await lerUsuarios()).find((u) => u.uid === uid && u.ativo === true && statusDoPerfil(u) === "ativo");
+      if (!pessoa) return NextResponse.json({ erro: "O responsável pelo alerta não está ativo." }, { status: 400 });
+      dados[`${campo}Nome`] = pessoa.nome;
     }
     const idOriginal = typeof corpo?.idOriginal === "string" && !corpo.idOriginal.includes("/") ? corpo.idOriginal : dados.codigo;
     const resultado = await salvarRegra(getAdminDb(), dados, idOriginal, versao, auth);
@@ -98,7 +90,10 @@ export async function DELETE(req: NextRequest) {
   try {
     const auth = await autorizar(req);
     if (auth instanceof NextResponse) return auth;
-    const falha = await removerExcecao(getAdminDb(), req.nextUrl.searchParams.get("id") ?? "", auth);
+    const id = req.nextUrl.searchParams.get("id") ?? "";
+    // "codigo__…" é um card adicional; só o código é a etapa inteira.
+    const remover = CODIGO_DE_ETAPA.test(id) ? removerEtapaNova : removerExcecao;
+    const falha = await remover(getAdminDb(), id, auth);
     if (falha) return NextResponse.json({ erro: falha.erro }, { status: falha.status });
     return NextResponse.json({ ok: true });
   } catch (error) {
