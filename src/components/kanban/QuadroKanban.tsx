@@ -44,6 +44,7 @@ interface Props {
   onGerarIA: ComponentProps<typeof CartaoPasta>["onGerarIA"];
   onCopiar: ComponentProps<typeof CartaoPasta>["onCopiar"];
   onEnviar: ComponentProps<typeof CartaoPasta>["onEnviar"];
+  onCarregarEnvios: ComponentProps<typeof CartaoPasta>["onCarregarEnvios"];
   onAdicionarNota: ComponentProps<typeof CartaoPasta>["onAdicionarNota"];
   onAguardar: ComponentProps<typeof CartaoPasta>["onAguardar"];
   onRetomar: ComponentProps<typeof CartaoPasta>["onRetomar"];
@@ -55,7 +56,7 @@ interface Props {
 }
 
 /** Filtros e um bloco por etapa que tenha pasta, na ordem das etapas. */
-export function QuadroKanban({ dados, onBaixar, onGerarIA, onCopiar, onEnviar, onAdicionarNota, onAguardar, onRetomar, onConcluir, onReabrir, onAdicionarItem, onRemoverItem, lote }: Props) {
+export function QuadroKanban({ dados, onBaixar, onGerarIA, onCopiar, onEnviar, onCarregarEnvios, onAdicionarNota, onAguardar, onRetomar, onConcluir, onReabrir, onAdicionarItem, onRemoverItem, lote }: Props) {
   const { parametros, carregando, erro } = useParametros();
   const [colaborador, setColaborador] = useState("");
   const [praca, setPraca] = useState("");
@@ -162,6 +163,7 @@ export function QuadroKanban({ dados, onBaixar, onGerarIA, onCopiar, onEnviar, o
       }}
       onCopiar={onCopiar}
       onEnviar={onEnviar}
+      onCarregarEnvios={onCarregarEnvios}
       onAdicionarNota={onAdicionarNota}
       onAguardar={onAguardar}
       onRetomar={onRetomar}

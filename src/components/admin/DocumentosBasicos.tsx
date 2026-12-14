@@ -13,13 +13,16 @@ export function DocumentosBasicos() {
   const { firebaseUser } = useAuth();
   const [itens, setItens] = useState<DocumentoBasico[] | null>(null);
   const [salvos, setSalvos] = useState("");
+  // Versão da lista que está na tela: o servidor recusa salvar por cima de outra.
+  const [versao, setVersao] = useState("");
+  const [conflito, setConflito] = useState(false);
   const [novo, setNovo] = useState("");
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
   /** A lista gravada; lança o motivo quando falha. */
   const chamar = useCallback(
-    async (method: "GET" | "PUT", corpo?: object): Promise<DocumentoBasico[]> => {
+    async (method: "GET" | "PUT", corpo?: object): Promise<{ itens: DocumentoBasico[]; versao: string }> => {
       if (!firebaseUser) throw new Error("Sessão encerrada.");
       const res = await fetch("/api/admin/documentos-basicos", {
         method,
@@ -28,15 +31,18 @@ export function DocumentosBasicos() {
         body: corpo ? JSON.stringify(corpo) : undefined,
       });
       const json = await res.json().catch(() => null);
+      if (res.status === 409) setConflito(true);
       if (!res.ok || !json) throw new Error(json?.erro ?? `Falha na solicitação (HTTP ${res.status}).`);
-      return json.itens;
+      return json;
     },
     [firebaseUser]
   );
 
-  const receber = (lista: DocumentoBasico[]) => {
-    setItens(lista);
-    setSalvos(JSON.stringify(lista));
+  const receber = (lida: { itens: DocumentoBasico[]; versao: string }) => {
+    setItens(lida.itens);
+    setSalvos(JSON.stringify(lida.itens));
+    setVersao(lida.versao);
+    setConflito(false);
   };
   const falhou = (e: unknown) => setAviso({ tom: "erro", texto: e instanceof Error ? e.message : "Não foi possível concluir." });
 
@@ -67,7 +73,7 @@ export function DocumentosBasicos() {
     setOcupado(true);
     setAviso(null);
     try {
-      receber(await chamar("PUT", { itens }));
+      receber(await chamar("PUT", { itens, versao }));
       setAviso({ tom: "ok", texto: "Lista salva. Vale para os checklists e mensagens a partir de agora." });
     } catch (e) {
       falhou(e);
@@ -105,13 +111,13 @@ export function DocumentosBasicos() {
                       <Interruptor ligado={d.ativo} onChange={(ativo) => editar(d.id, { ativo })} rotulo={`${d.ativo ? "Desativar" : "Ativar"} ${d.titulo}`} />
                       {d.ativo ? "Ativo" : "Inativo"}
                     </span>
-                    <Botao tom="editar" className="w-9" disabled={i === 0} onClick={() => mover(i, -1)} aria-label={`Subir ${d.titulo}`}>
+                    <Botao tom="editar" className="min-h-[44px] min-w-[44px]" disabled={i === 0} onClick={() => mover(i, -1)} aria-label={`Subir ${d.titulo}`}>
                       <ChevronUp size={16} strokeWidth={2} />
                     </Botao>
-                    <Botao tom="editar" className="w-9" disabled={i === itens.length - 1} onClick={() => mover(i, 1)} aria-label={`Descer ${d.titulo}`}>
+                    <Botao tom="editar" className="min-h-[44px] min-w-[44px]" disabled={i === itens.length - 1} onClick={() => mover(i, 1)} aria-label={`Descer ${d.titulo}`}>
                       <ChevronDown size={16} strokeWidth={2} />
                     </Botao>
-                    <Botao className="w-9" onClick={() => mudar(itens.filter((x) => x.id !== d.id))} aria-label={`Remover ${d.titulo}`}>
+                    <Botao className="min-h-[44px] min-w-[44px]" onClick={() => mudar(itens.filter((x) => x.id !== d.id))} aria-label={`Remover ${d.titulo}`}>
                       <Trash2 size={16} strokeWidth={1.75} />
                     </Botao>
                   </div>
@@ -134,6 +140,22 @@ export function DocumentosBasicos() {
         <p role={aviso.tom === "erro" ? "alert" : "status"} className={`px-4 pb-3 text-sm sm:px-5 ${aviso.tom === "erro" ? "text-status-danger" : aviso.tom === "ok" ? "text-status-success" : "text-ink-secondary"}`}>
           {aviso.texto}
         </p>
+      )}
+
+      {conflito && (
+        <div className="px-4 pb-3 sm:px-5">
+          <Botao
+            tom="editar"
+            className="min-h-[44px]"
+            disabled={ocupado}
+            onClick={() => {
+              setAviso(null);
+              chamar("GET").then(receber, falhou);
+            }}
+          >
+            Carregar a lista atual (descarta as minhas alterações)
+          </Botao>
+        </div>
       )}
 
       {itens && (

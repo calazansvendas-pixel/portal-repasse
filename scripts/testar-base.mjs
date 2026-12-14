@@ -335,6 +335,7 @@ function bancoDaFila() {
       const tipo = v?.constructor?.name;
       if (tipo === "DeleteTransform") delete alvo[k];
       else if (tipo === "ArrayRemoveTransform") alvo[k] = (alvo[k] ?? []).filter((x) => !v.elements.includes(x));
+      else if (tipo === "NumericIncrementTransform") alvo[k] = (alvo[k] ?? 0) + v.operand;
       else alvo[k] = v?.elements ? [...(alvo[k] ?? []), ...v.elements] : v;
     }
     docs.set(caminho, novo);
@@ -345,7 +346,14 @@ function bancoDaFila() {
     delete: async () => void docs.delete(caminho),
     path: caminho,
     id: caminho.split("/").pop(),
-    collection: (sub) => ({ doc: (id) => ref(`${caminho}/${sub}/${id ?? ++n}`) }),
+    collection: (sub) => ({
+      doc: (id) => ref(`${caminho}/${sub}/${id ?? ++n}`),
+      get: async () => ({
+        docs: [...docs]
+          .filter(([c]) => c.startsWith(`${caminho}/${sub}/`) && c.split("/").length === caminho.split("/").length + 2)
+          .map(([c, d]) => ({ id: c.split("/").pop(), data: () => d })),
+      }),
+    }),
     // A leitura é uma foto do momento, como no Firestore.
     get: async () => {
       const foto = docs.get(caminho);
@@ -1610,9 +1618,13 @@ conferir("resumo do WhatsApp usa negrito e o completo traz as fichas", textoWhat
   const { importId } = await importarPastas(db, [linha], "a.xlsx", autora, "2026-12-01T12:00:00.000Z");
   const texto = "  Olá, {cliente}!\nLinha editada à mão.\n\n* rodapé ";
   const um = await registrarMensagemEnviada(db, id, texto, autora, "2026-12-02T12:00:00.000Z");
+  const { listarMensagensEnviadas, migrarHistoricoDaPasta } = lib("server/mensagensEnviadas");
+  const { listarPastas } = lib("server/pastas");
+  const historico = () => listarMensagensEnviadas(db, id);
+  const primeiro = (await historico())[0];
   conferir(
     "mensagem enviada grava texto exato, autor, data, etapa, imobiliária e cliente",
-    card().mensagensEnviadas.length === 1 && card().mensagensEnviadas[0].texto === texto && um.enviadoPorUid === "u9" && um.enviadoPorNome === "Catharina" &&
+    db.docs.get(`pastas_operacionais/${id}/mensagens_enviadas/${um.id}`)?.texto === texto && primeiro.texto === texto && !card().mensagensEnviadas && card().totalMensagensEnviadas === 1 && card().ultimaMensagemEnviada.porNome === "Catharina" && um.enviadoPorUid === "u9" && um.enviadoPorNome === "Catharina" &&
       um.enviadoEm === "2026-12-02T12:00:00.000Z" && um.etapa.codigo === "0.01" && um.etapa.nome === "Inclusão da pasta" && um.imobiliaria === "Casa Nova" && um.cliente === "Dora Envio" && !!um.id && card().ultimaMensagem.texto === texto
   );
   const evento = [...db.docs.values()].find((d) => d.tipoEvento === "MENSAGEM_ENVIADA");
@@ -1620,18 +1632,35 @@ conferir("resumo do WhatsApp usa negrito e o completo traz as fichas", textoWhat
   await registrarMensagemEnviada(db, id, "Segunda", autora, "2026-12-03T12:00:00.000Z");
   await concluirAcao(db, id, "", autora, "2026-12-03T13:00:00.000Z");
   await importarPastas(db, [{ ...linha, etapa: "0.07", observacao: "Novidade" }], "b.xlsx", autora, "2026-12-04T12:00:00.000Z");
-  conferir("reimportação mantém o histórico de envios intacto", card().etapa === "0.07" && card().mensagensEnviadas.map((m) => m.texto).join("|") === `${texto}|Segunda` && card().mensagensEnviadas[0].etapa.codigo === "0.01");
+  conferir("reimportação mantém o histórico de envios intacto", card().etapa === "0.07" && card().totalMensagensEnviadas === 2 && (await historico()).map((m) => m.texto).join("|") === `Segunda|${texto}` && (await historico())[1].etapa.codigo === "0.01");
+  const naFila = async () => (await listarPastas(db)).find((p) => p.id === id);
+  conferir("a fila leva só o total e o último envio", (await naFila()).totalMensagensEnviadas === 2 && (await naFila()).ultimaMensagemEnviada.em === "2026-12-03T12:00:00.000Z" && !JSON.stringify(await naFila()).includes("Segunda\",\"enviadoPorUid"));
+
+  // Array gravado pela versão anterior do portal: aparece junto, e a migração não perde nem duplica.
+  const antiga = { ...um, id: "antiga-1", texto: "Do array", enviadoEm: "2026-12-05T12:00:00.000Z", enviadoPorNome: "Andressa" };
+  db.docs.set(`pastas_operacionais/${id}`, { ...card(), mensagensEnviadas: [antiga] });
+  conferir("array antigo entra no total, no selo e no histórico", (await naFila()).totalMensagensEnviadas === 3 && (await naFila()).ultimaMensagemEnviada.porNome === "Andressa" && !(await naFila()).mensagensEnviadas && (await historico()).length === 3);
+  await migrarHistoricoDaPasta(db, id);
+  await migrarHistoricoDaPasta(db, id);
+  conferir("copiar para a subcoleção mantém o array e não duplica", card().mensagensEnviadas.length === 1 && (await historico()).length === 3 && (await naFila()).totalMensagensEnviadas === 3 && !!db.docs.get(`pastas_operacionais/${id}/mensagens_enviadas/antiga-1`));
+  await migrarHistoricoDaPasta(db, id, { retirarArray: true });
+  conferir("retirar o array conserva total, último envio e textos", !card().mensagensEnviadas && card().totalMensagensEnviadas === 3 && (await naFila()).ultimaMensagemEnviada.porNome === "Andressa" && (await historico()).map((m) => m.texto).join("|") === `Do array|Segunda|${texto}`);
+  conferir("histórico de pasta que não existe é nulo", (await listarMensagensEnviadas(db, "0".repeat(40))) === null);
+  const { LIMITE_MENSAGEM } = lib("types/index");
+  await registrarMensagemEnviada(db, id, "a".repeat(LIMITE_MENSAGEM), autora, "2026-12-06T12:00:00.000Z");
+  conferir("mensagem de 8.000 caracteres é guardada inteira", LIMITE_MENSAGEM === 8000 && (await historico())[0].texto.length === 8000);
+  conferir("a cópia usa o mesmo limite do envio", /corpo\.texto\.slice\(0, LIMITE_MENSAGEM\)/.test(fs.readFileSync(path.join(raiz, "src/app/api/kanban/[id]/mensagem/route.ts"), "utf8")));
   conferir("envio em pasta que não existe não grava", (await registrarMensagemEnviada(db, "0".repeat(40), "x", autora)) === null);
   const so = bancoDaFila();
   const lote = await importarPastas(so, [linha], "a.xlsx", autora, "2026-12-01T12:00:00.000Z");
   await registrarMensagemEnviada(so, id, "Enviada", autora, "2026-12-02T12:00:00.000Z");
   await excluirLote(so, lote.importId, autora);
-  conferir("excluir o lote não apaga card com mensagem enviada", so.docs.get(`pastas_operacionais/${id}`)?.mensagensEnviadas.length === 1);
+  conferir("excluir o lote não apaga card com mensagem enviada", so.docs.get(`pastas_operacionais/${id}`)?.totalMensagensEnviadas === 1);
 }
 
 {
   const { definirDocumentosBasicos, lerDocumentosBasicos, listaPadrao, documentosDaPasta, DOCUMENTOS_BASICOS } = lib("kanban/documentos");
-  const { carregarDocumentosBasicos, iniciarDocumentosBasicos, salvarDocumentosBasicos } = lib("server/documentosBasicos");
+  const { carregarDocumentosBasicos, carregarDocumentosBasicosOuPadrao, iniciarDocumentosBasicos, salvarDocumentosBasicos } = lib("server/documentosBasicos");
   const { mensagemDaPasta } = lib("kanban/pastas");
   const { marcarDocumento } = lib("server/pastas");
   const { regraPadrao } = lib("etapas/regras");
@@ -1649,7 +1678,11 @@ conferir("resumo do WhatsApp usa negrito e o completo traz as fichas", textoWhat
     { id: "ficha_morar", titulo: "Ficha Morar revisada", ativo: true, ordem: 1 },
     { id: "renda", titulo: "Comprovante de Renda", ativo: false, ordem: 3 },
   ]);
-  await salvarDocumentosBasicos(db, custom, admin);
+  const aberta = await iniciarDocumentosBasicos(db);
+  const salvo = await salvarDocumentosBasicos(db, custom, aberta.versao, admin, "2026-12-02T10:00:00.000Z");
+  conferir("salvar com a versão aberta grava e devolve a nova", !salvo.conflito && salvo.versao === "2026-12-02T10:00:00.000Z");
+  const atrasado = await salvarDocumentosBasicos(db, listaPadrao(), aberta.versao, { uid: "a2", nome: "Outro" });
+  conferir("quem abriu antes recebe conflito, com o nome de quem salvou, e nada muda", atrasado.conflito === true && atrasado.porNome === "Administradora" && gravado().itens.length === 3);
   definirDocumentosBasicos(null);
   await carregarDocumentosBasicos(db);
   const docs = documentosDaPasta(pasta);
@@ -1670,7 +1703,31 @@ conferir("resumo do WhatsApp usa negrito e o completo traz as fichas", textoWhat
     [[{ id: "a", titulo: " " }], [{ id: "a", titulo: "RG" }, { id: "b", titulo: "rg" }], [{ id: "obs:x", titulo: "X" }], "x"].every((l) => typeof lerDocumentosBasicos(l) === "string")
   );
   conferir("restaurar volta aos itens originais", listaPadrao().length === DOCUMENTOS_BASICOS.length);
+  const erroOriginal = console.error;
+  console.error = () => {};
+  const reserva = await carregarDocumentosBasicosOuPadrao({ collection: () => ({ doc: () => ({ get: async () => { throw new Error("sem rede"); } }) }) });
+  console.error = erroOriginal;
+  conferir("falha ao ler os documentos básicos cai na lista padrão", reserva.length === DOCUMENTOS_BASICOS.length && documentosDaPasta({ ...pasta, observacao: "" }).length === DOCUMENTOS_BASICOS.length);
   definirDocumentosBasicos(null);
+}
+
+// ---------------------------------------------------------------------------- cadastro público
+{
+  const { lerPedidoDeCadastro } = lib("utils/cadastro");
+  const { registrarTentativaDeCadastro, TENTATIVAS_POR_JANELA, JANELA_MS } = lib("server/limiteCadastro");
+  const cargos = ["corretor"];
+  const bom = { nome: "Ana", email: "  Ana@Exemplo.COM ", senha: "segredo1", cargo: "corretor", telefone: "(27) 99999-0000", cpf: "111.222.333-44", creci: "", dataNascimento: "1990-01-01", imobiliaria: "Casa" };
+  conferir("cadastro válido passa com o e-mail normalizado", lerPedidoDeCadastro(bom, cargos).email === "ana@exemplo.com");
+  conferir(
+    "campo extra, tipo errado, excesso de tamanho e corpo que não é objeto são recusados",
+    [{ ...bom, role: "gerencia" }, { ...bom, nome: 1 }, { ...bom, senha: "x".repeat(129) }, { ...bom, nome: "x".repeat(121) }, { ...bom, cargo: "dono" }, [bom], null].every((c) => typeof lerPedidoDeCadastro(c, cargos) === "string")
+  );
+  const db = bancoDaFila();
+  const tentar = (ip, quando) => registrarTentativaDeCadastro(db, ip, quando);
+  const feitas = [];
+  for (let i = 0; i <= TENTATIVAS_POR_JANELA; i++) feitas.push(await tentar("10.0.0.1", 1000 + i));
+  conferir("passa do limite e é barrado; outro IP segue", feitas.filter(Boolean).length === TENTATIVAS_POR_JANELA && feitas.at(-1) === false && (await tentar("10.0.0.2", 2000)));
+  conferir("a janela seguinte libera de novo, e o IP não fica em claro", (await tentar("10.0.0.1", 1000 + JANELA_MS)) && !JSON.stringify([...db.docs]).includes("10.0.0"));
 }
 
 console.log(falhas ? `${falhas} FALHA(S) de ${total}` : `TUDO OK (${total} verificações)`);

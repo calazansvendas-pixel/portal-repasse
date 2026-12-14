@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
 import { CARGOS_CADASTRO } from "@/lib/auth/cargos";
 import { COLECAO_PRIVADA, respostaDeErro } from "@/lib/server/usuarios";
-import { lerDadosPessoais } from "@/lib/utils/cadastro";
+import { registrarTentativaDeCadastro } from "@/lib/server/limiteCadastro";
+import { LIMITE_DO_CORPO, lerPedidoDeCadastro } from "@/lib/utils/cadastro";
 
 export const runtime = "nodejs";
 
@@ -19,20 +20,23 @@ const ERROS_AUTH: Record<string, string> = {
  */
 export async function POST(req: NextRequest) {
   try {
-    const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
-    const dados = lerDadosPessoais(corpo);
-    if (typeof dados === "string") return NextResponse.json({ erro: dados }, { status: 400 });
+    const texto = await req.text();
+    if (texto.length > LIMITE_DO_CORPO) return NextResponse.json({ erro: "Cadastro inválido." }, { status: 413 });
+    let corpo: unknown = null;
+    try {
+      corpo = JSON.parse(texto);
+    } catch {
+      // cai na validação abaixo
+    }
+    const pedido = lerPedidoDeCadastro(corpo, CARGOS_CADASTRO.map((c) => c.id));
+    if (typeof pedido === "string") return NextResponse.json({ erro: pedido }, { status: 400 });
+    const { dados, email, senha, cargo } = pedido;
 
-    const email = typeof corpo.email === "string" ? corpo.email.trim().toLowerCase() : "";
-    const senha = typeof corpo.senha === "string" ? corpo.senha : "";
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) {
-      return NextResponse.json({ erro: "E-mail inválido." }, { status: 400 });
+    // Na Vercel o cabeçalho é escrito pela plataforma, não pelo navegador.
+    const ip = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "desconhecido";
+    if (!(await registrarTentativaDeCadastro(getAdminDb(), ip))) {
+      return NextResponse.json({ erro: "Muitas tentativas de cadastro. Tente de novo em uma hora." }, { status: 429 });
     }
-    if (senha.length < 6) {
-      return NextResponse.json({ erro: ERROS_AUTH["auth/invalid-password"] }, { status: 400 });
-    }
-    const cargo = CARGOS_CADASTRO.find((c) => c.id === corpo.cargo)?.id;
-    if (!cargo) return NextResponse.json({ erro: "Selecione o cargo pretendido." }, { status: 400 });
 
     const auth = getAdminAuth();
     let uid: string;

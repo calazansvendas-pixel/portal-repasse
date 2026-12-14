@@ -14,6 +14,7 @@ import { etapaDoCatalogo } from "@/lib/etapas/catalogo";
 import { nomeDaImobiliaria } from "@/lib/etapas/mensagens";
 import type { MensagemEnviada } from "@/lib/types";
 import { registrarEventos, type Autor, type EventoPendente } from "@/lib/server/auditoria";
+import { COLECAO_ENVIOS, resumoDe } from "@/lib/server/mensagensEnviadas";
 
 /** Autor dos retornos que ninguém pediu. */
 export const SISTEMA: Autor = { uid: "sistema", nome: "Sistema" };
@@ -162,8 +163,10 @@ export async function registrarMensagemEnviada(db: Firestore, id: string, texto:
       imobiliaria: nomeDaImobiliaria(pasta),
       cliente: pasta.cliente,
     };
+    t.set(ref.collection(COLECAO_ENVIOS).doc(envio.id), envio);
     t.update(ref, {
-      mensagensEnviadas: FieldValue.arrayUnion(envio),
+      totalMensagensEnviadas: FieldValue.increment(1),
+      ultimaMensagemEnviada: resumoDe(envio),
       ultimaMensagem: { texto, porNome: envio.enviadoPorNome, em: agora, etapaCodigo: pasta.etapa, etapaDesde: pasta.etapaDesde },
     });
     return { pasta, envio };

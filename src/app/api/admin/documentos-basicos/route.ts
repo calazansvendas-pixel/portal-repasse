@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   try {
     const auth = await autorizar(req);
     if (auth instanceof NextResponse) return auth;
-    return NextResponse.json({ itens: await iniciarDocumentosBasicos(getAdminDb()) });
+    return NextResponse.json(await iniciarDocumentosBasicos(getAdminDb()));
   } catch (error) {
     return respostaDeErro("admin/documentos-basicos/GET", error);
   }
@@ -30,10 +30,14 @@ export async function PUT(req: NextRequest) {
   try {
     const auth = await autorizar(req);
     if (auth instanceof NextResponse) return auth;
-    const corpo = (await req.json().catch(() => null)) as { itens?: unknown } | null;
+    const corpo = (await req.json().catch(() => null)) as { itens?: unknown; versao?: unknown } | null;
     const itens = lerDocumentosBasicos(corpo?.itens);
     if (typeof itens === "string") return NextResponse.json({ erro: itens }, { status: 400 });
-    return NextResponse.json({ itens: await salvarDocumentosBasicos(getAdminDb(), itens, auth) });
+    const salvo = await salvarDocumentosBasicos(getAdminDb(), itens, typeof corpo?.versao === "string" ? corpo.versao : "", auth);
+    if ("conflito" in salvo) {
+      return NextResponse.json({ erro: `${salvo.porNome || "Outra pessoa"} alterou a lista depois que você abriu esta tela. Nada foi salvo.`, conflito: true }, { status: 409 });
+    }
+    return NextResponse.json(salvo);
   } catch (error) {
     return respostaDeErro("admin/documentos-basicos/PUT", error);
   }

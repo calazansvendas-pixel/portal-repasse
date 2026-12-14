@@ -20,6 +20,12 @@ import { normalize } from "@/lib/utils/texto";
 
 export const COLECAO_PASTAS = "pastas_operacionais";
 
+export interface ResumoDoEnvio {
+  em: string;
+  porUid: string;
+  porNome: string;
+}
+
 export interface Importacao {
   dataHora: string;
   nomeArquivo: string;
@@ -71,8 +77,11 @@ export interface PastaOperacional extends LinhaImportada {
   conclusao?: Conclusao;
   /** A última mensagem que alguém copiou para enviar. */
   ultimaMensagem?: { texto: string; porNome: string; em: string; etapaCodigo: string; etapaDesde: string };
-  /** Tudo o que foi marcado como enviado ao corretor. A importação não sobrescreve. */
+  /** Array antigo do histórico de envios (hoje na subcoleção `mensagens_enviadas`). Não vai para a tela. */
   mensagensEnviadas?: MensagemEnviada[];
+  /** Resumo do histórico de envios, para o card não carregar os textos. A importação não sobrescreve. */
+  totalMensagensEnviadas?: number;
+  ultimaMensagemEnviada?: ResumoDoEnvio;
   /** Ciclo de recobrança por dias parados já disparado; só vale para a mesma entrada e a mesma meta. */
   alertaDias?: { etapaDesde: string; ciclo: number; meta: number; em: string };
   /** Último retorno à fila, para destacar o card. */

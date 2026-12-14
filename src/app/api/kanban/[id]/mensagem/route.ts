@@ -5,11 +5,13 @@ import { COLECAO_PASTAS, type PastaOperacional } from "@/lib/kanban/pastas";
 import { registrarEventos } from "@/lib/server/auditoria";
 import { carregarContexto, gerarParaCard, type OpcoesDeGeracao } from "@/lib/server/iaCards";
 import { autorizarKanban } from "@/lib/server/kanban";
+import { listarMensagensEnviadas } from "@/lib/server/mensagensEnviadas";
 import { guardarMensagemCopiada, registrarMensagemEnviada } from "@/lib/server/operacao";
 import { respostaDeErro } from "@/lib/server/usuarios";
 import { LIMITE_MENSAGEM } from "@/lib/types";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 /** Mensagem, orientação e itens gerados pela IA (ou pelas regras, se ela não responder), gravados no card. */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
@@ -34,6 +36,19 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 }
 
+/** O histórico de envios da pasta, lido só quando alguém abre o acordeão. */
+export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const auth = await autorizarKanban(req);
+    if (auth instanceof NextResponse) return auth;
+    if (!/^[a-f0-9]{40}$/.test(params.id)) return NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
+    const envios = await listarMensagensEnviadas(getAdminDb(), params.id);
+    return envios ? NextResponse.json({ envios }) : NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
+  } catch (error) {
+    return respostaDeErro("kanban/mensagem/GET", error);
+  }
+}
+
 /** A tela avisa que a mensagem foi copiada: grava o evento e, no card, o texto copiado. */
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -45,7 +60,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const snap = await db.collection(COLECAO_PASTAS).doc(params.id).get();
     if (!snap.exists) return NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
     const pasta = { ...(snap.data() as PastaOperacional), id: snap.id };
-    await guardarMensagemCopiada(db, pasta, typeof corpo?.texto === "string" ? corpo.texto.slice(0, 4000) : "", auth);
+    await guardarMensagemCopiada(db, pasta, typeof corpo?.texto === "string" ? corpo.texto.slice(0, LIMITE_MENSAGEM) : "", auth);
     await registrarEventos(db, auth, [
       {
         tipo: "MENSAGEM_COPIADA",

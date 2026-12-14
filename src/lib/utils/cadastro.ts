@@ -73,3 +73,31 @@ export function lerDadosPessoais(bruto: unknown, opcoes?: { parcial: boolean }):
   }
   return dados;
 }
+
+export interface PedidoDeCadastro {
+  dados: DadosPessoais;
+  email: string;
+  senha: string;
+  cargo: string;
+}
+
+export const LIMITE_DO_CORPO = 4000;
+const CAMPOS_DO_PEDIDO = new Set<string>([...CAMPOS, "email", "senha", "cargo"]);
+
+/** O corpo do "Criar conta" (rota pública): só os campos conhecidos, todos em texto e com teto de tamanho. */
+export function lerPedidoDeCadastro(bruto: unknown, cargos: readonly string[]): PedidoDeCadastro | string {
+  if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return "Cadastro inválido.";
+  const corpo = bruto as Record<string, unknown>;
+  if (Object.entries(corpo).some(([campo, valor]) => !CAMPOS_DO_PEDIDO.has(campo) || typeof valor !== "string")) return "Cadastro inválido.";
+
+  const dados = lerDadosPessoais(corpo);
+  if (typeof dados === "string") return dados;
+  const email = String(corpo.email ?? "").trim().toLowerCase();
+  if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "E-mail inválido.";
+  const senha = String(corpo.senha ?? "");
+  if (senha.length < 6) return "A senha precisa ter pelo menos 6 caracteres.";
+  if (senha.length > 128) return "A senha passa de 128 caracteres.";
+  const cargo = String(corpo.cargo ?? "");
+  if (!cargos.includes(cargo)) return "Selecione o cargo pretendido.";
+  return { dados, email, senha, cargo };
+}

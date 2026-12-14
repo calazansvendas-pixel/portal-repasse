@@ -5,6 +5,7 @@ import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { etapaDoCatalogo, registrarEtapas, type EtapaExtra } from "@/lib/etapas/catalogo";
 import { COLECAO_REGRAS, ORIGEM_SUGERIDA, regraPadrao, responsavelDaEtapa } from "@/lib/etapas/regras";
 import { carregarDocumentosBasicos } from "@/lib/server/documentosBasicos";
+import { resumirEnvios } from "@/lib/server/mensagensEnviadas";
 import { listarRegras } from "@/lib/server/etapas";
 import { COLECAO_PASTAS, chaveChecklist, chavePasta, type Importacao, type PastaOperacional } from "@/lib/kanban/pastas";
 import { chave, documentosDaPasta, idDoExtra, type ItemEspecifico } from "@/lib/kanban/documentos";
@@ -44,7 +45,7 @@ export async function listarPastas(db: Firestore): Promise<PastaOperacional[]> {
   return snap.docs.map((d) => {
     // As cópias usadas só para desfazer um lote não precisam ir para a tela.
     const { estadoBase: _, historicoImportacoes, ...pasta } = d.data() as PastaOperacional;
-    return { ...pasta, id: d.id, historicoImportacoes: historicoImportacoes.map(({ linha: _linha, ...h }) => h) };
+    return resumirEnvios({ ...pasta, id: d.id, historicoImportacoes: historicoImportacoes.map(({ linha: _linha, ...h }) => h) });
   });
 }
 

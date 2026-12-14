@@ -25,4 +25,6 @@ npm-debug.log*
 !.vscode/extensions.json
 
 # backups locais do Firestore (dados reais de clientes: nunca commitar)
-/backups/
+backups/
+backups/**
+backup-*.json

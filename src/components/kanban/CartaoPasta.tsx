@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CheckCheck, ChevronDown, Copy, Send, Sparkles } from "lucide-react";
 import { Botao } from "@/components/admin/ui";
+import { HistoricoDeEnvios } from "@/components/kanban/HistoricoDeEnvios";
 import { comRodape, modosDaEtapa, preencherPasta } from "@/lib/etapas/mensagens";
 import type { Regra } from "@/lib/etapas/regras";
 import type { ChecklistDoCard } from "@/lib/kanban/checklist";
@@ -27,7 +28,7 @@ import type { Parametros } from "@/lib/parametros";
 import type { Geracao } from "@/lib/server/iaCards";
 import { avisar } from "@/lib/store/avisos";
 import { cn } from "@/lib/utils/cn";
-import { LIMITE_MENSAGEM } from "@/lib/types";
+import { LIMITE_MENSAGEM, type MensagemEnviada } from "@/lib/types";
 
 interface Props {
   pasta: PastaOperacional;
@@ -47,6 +48,7 @@ interface Props {
   onCopiar: (id: string, copia: { modo: string; falouPorTelefone: boolean; origem: "ia" | "regras"; texto: string }) => void;
   /** "Mensagem Enviada": devolve a mensagem de erro, se houver. */
   onEnviar: (id: string, texto: string) => Promise<string | null>;
+  onCarregarEnvios: (id: string) => Promise<MensagemEnviada[]>;
   onConcluir: (id: string, resumo: string) => Promise<string | null>;
   onReabrir: (id: string) => Promise<string | null>;
   /** Abas "Aguardando" e "Concluídos": o card abre só com o carimbo, o resto a um clique. */
@@ -60,7 +62,7 @@ interface Props {
 
 const quando = (iso: string) => dataHoraCurta(iso).replace(" ", " às ");
 
-function MensagemEnviada({ titulo, texto }: { titulo: string; texto: string }) {
+function MensagemCopiada({ titulo, texto }: { titulo: string; texto: string }) {
   return (
     <details className="mt-1">
       <summary className="cursor-pointer font-semibold text-morar-primary dark:text-brand-300">{titulo}</summary>
@@ -81,7 +83,7 @@ function Recolhivel({ titulo, children }: { titulo: string; children: ReactNode 
   );
 }
 
-export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feriados, parametrosProntos, iaDisponivel, onBaixar, onGerarIA, onCopiar, onEnviar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem, onConcluir, onReabrir, resumido }: Props) {
+export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feriados, parametrosProntos, iaDisponivel, onBaixar, onGerarIA, onCopiar, onEnviar, onCarregarEnvios, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem, onConcluir, onReabrir, resumido }: Props) {
   const modos = modosDaEtapa(pasta.etapa);
   const [baixados, setBaixados] = useState<string[]>(pasta.checklist?.documentos ?? []);
   // Documento marcado por outra pessoa aparece quando o quadro é relido.
@@ -153,7 +155,8 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   const texto = edicao ?? mensagem;
   const temTexto = !!texto.trim();
   const outraSituacao = !mensagem && !!ia?.mensagem;
-  const envios = [...(pasta.mensagensEnviadas ?? [])].sort((a, b) => b.enviadoEm.localeCompare(a.enviadoEm));
+  const totalEnvios = pasta.totalMensagensEnviadas ?? 0;
+  const ultimoEnvio = pasta.ultimaMensagemEnviada;
   const total = documentos.length;
   const feitos = documentos.filter((d) => baixados.includes(d.id)).length;
 
@@ -249,11 +252,11 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
         </p>
         {pasta.numero && <p className="text-xs text-ink-muted">Pasta nº {pasta.numero}</p>}
         {pasta.corretor && <p className="break-words text-xs text-ink-muted">{pasta.corretor}</p>}
-        {envios[0] && (
+        {ultimoEnvio && (
           <p className="flex items-start gap-1 text-[11px] font-semibold text-morar-primary dark:text-brand-300">
             <CheckCheck size={14} className="shrink-0" />
             <span className="min-w-0 break-words">
-              Última mensagem enviada em {quando(envios[0].enviadoEm)} por {envios[0].enviadoPorNome || "alguém"}
+              Última mensagem enviada em {quando(ultimoEnvio.em)} por {ultimoEnvio.porNome || "alguém"}
             </span>
           </p>
         )}
@@ -283,7 +286,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
             </p>
             <p>Aguardando até {quando(pasta.aguardandoPrazoEm!)}</p>
             {pasta.aguardandoMotivo && <p className="break-words">Motivo: {pasta.aguardandoMotivo}</p>}
-            {enviada?.etapaDesde === pasta.etapaDesde && <MensagemEnviada titulo={`Mensagem copiada em ${quando(enviada.em)}`} texto={preencherPasta(enviada.texto, pasta)} />}
+            {enviada?.etapaDesde === pasta.etapaDesde && <MensagemCopiada titulo={`Mensagem copiada em ${quando(enviada.em)}`} texto={preencherPasta(enviada.texto, pasta)} />}
             <div className="mt-2 flex flex-wrap gap-2">
               <Botao tom="editar" className="px-3" disabled={salvando} onClick={() => salvar(() => onRetomar(pasta.id))}>
                 Voltar para a fila
@@ -300,7 +303,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
               {feita.porNome || "Sem nome"} em {quando(feita.em)}, na etapa {feita.etapaCodigo}
             </p>
             {feita.resumo && <p className="break-words">O que foi feito: {feita.resumo}</p>}
-            {feita.mensagem && <MensagemEnviada titulo="Mensagem copiada para envio" texto={preencherPasta(feita.mensagem, pasta)} />}
+            {feita.mensagem && <MensagemCopiada titulo="Mensagem copiada para envio" texto={preencherPasta(feita.mensagem, pasta)} />}
             <Botao tom="editar" className="mt-2 px-3" disabled={salvando} onClick={() => salvar(() => onReabrir(pasta.id))}>
               Reabrir para a fila
             </Botao>
@@ -341,7 +344,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
               Da {avanco.de} para {avanco.para} em {quando(avanco.em)}
               {avanco.porNome && `, na planilha importada por ${avanco.porNome}`}
             </p>
-            {enviada && enviada.etapaDesde !== pasta.etapaDesde && <MensagemEnviada titulo={`Mensagem copiada por ${enviada.porNome || "alguém"} na etapa ${enviada.etapaCodigo}`} texto={preencherPasta(enviada.texto, pasta)} />}
+            {enviada && enviada.etapaDesde !== pasta.etapaDesde && <MensagemCopiada titulo={`Mensagem copiada por ${enviada.porNome || "alguém"} na etapa ${enviada.etapaCodigo}`} texto={preencherPasta(enviada.texto, pasta)} />}
           </section>
         )}
 
@@ -553,24 +556,15 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
               </div>
             </div>
           )}
-          {envios.length > 0 && (
+          {totalEnvios > 0 && (
             <div className="mt-2">
-              <Recolhivel titulo={`Histórico de Mensagens Enviadas (${envios.length})`}>
-                <ol className="flex max-h-96 flex-col gap-2 overflow-y-auto">
-                  {envios.map((m) => (
-                    <li key={m.id} className="rounded-md bg-morar-panel p-2 text-xs dark:bg-white/5">
-                      <p className="break-words text-[11px] text-ink-muted">
-                        {quando(m.enviadoEm)} • {m.enviadoPorNome || "Sem nome"} • etapa {m.etapa.codigo}
-                        {m.etapa.nome && ` - ${m.etapa.nome}`}
-                      </p>
-                      <p className="whitespace-pre-wrap break-words text-ink-primary dark:text-white/90">{m.texto}</p>
-                      <button type="button" className="mt-1 text-[11px] font-semibold text-morar-primary underline dark:text-brand-300" onClick={async () => (await copiarTexto(m.texto)) && avisar("Mensagem copiada.", 3000, "info")}>
-                        Copiar novamente
-                      </button>
-                    </li>
-                  ))}
-                </ol>
-              </Recolhivel>
+              <HistoricoDeEnvios
+                id={pasta.id}
+                total={totalEnvios}
+                carregar={onCarregarEnvios}
+                quando={quando}
+                onCopiar={async (t) => (await copiarTexto(t)) && avisar("Mensagem copiada.", 3000, "info")}
+              />
             </div>
           )}
         </section>

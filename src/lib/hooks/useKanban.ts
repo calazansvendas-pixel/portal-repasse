@@ -13,6 +13,7 @@ import type { LinhaImportada } from "@/lib/kanban/planilha";
 import { prepararCards } from "@/lib/hooks/prepararCards";
 import type { Geracao, GeracaoDoLote } from "@/lib/server/iaCards";
 import type { ItemPrevia, ResumoImportacao } from "@/lib/server/pastas";
+import type { MensagemEnviada } from "@/lib/types";
 
 export interface DadosKanban {
   pastas: PastaOperacional[];
@@ -162,6 +163,9 @@ export function useKanban() {
     }).finally(() => setPreparando(0));
   }, [dados, chamar, recarregar]);
 
+  // Referência estável: o histórico não é pedido de novo a cada desenho do quadro.
+  const carregarEnvios = useCallback(async (id: string): Promise<MensagemEnviada[]> => (await chamar(`/${id}/mensagem`, "GET")).envios, [chamar]);
+
   /** Devolve a mensagem de erro, se houver. */
   async function baixar(id: string, documento: string, marcado: boolean): Promise<string | null> {
     try {
@@ -215,5 +219,5 @@ export function useKanban() {
     onRetomar: (id: string) => gravar(`/alertas/${id}/aguardando`, "DELETE"),
   };
 
-  return { lote, dados, erro, preparando, recarregar, baixar, gerarComIA, registrarCopia, registrarEnvio, adicionarNota, aguardar, retomar, concluir, reabrir, adicionarItem, removerItem };
+  return { lote, dados, erro, preparando, recarregar, baixar, gerarComIA, registrarCopia, registrarEnvio, carregarEnvios, adicionarNota, aguardar, retomar, concluir, reabrir, adicionarItem, removerItem };
 }

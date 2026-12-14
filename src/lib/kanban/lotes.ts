@@ -86,7 +86,7 @@ export function reverterPasta(pasta: PastaOperacional, importId: string): Revers
   if (historico.length === pasta.historicoImportacoes.length) return null;
   // Card com nota de colaboradora só é apagado se o administrador o marcar (ver `excluirLote`); com
   // mensagem enviada, o histórico dela também fica.
-  if (!historico.length) return { tipo: pasta.notasOperacionais?.length || pasta.mensagensEnviadas?.length ? "preservar" : "remover" };
+  if (!historico.length) return { tipo: pasta.notasOperacionais?.length || pasta.mensagensEnviadas?.length || pasta.totalMensagensEnviadas ? "preservar" : "remover" };
 
   const emOrdem = [...historico].sort((a, b) => a.dataHora.localeCompare(b.dataHora));
   // `estadoBase` é a foto de antes do primeiro lote, das pastas importadas antes de existirem lotes.

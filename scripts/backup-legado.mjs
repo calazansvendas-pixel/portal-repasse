@@ -2,6 +2,7 @@
 // O arquivo contém dados reais de clientes: backups/ está no .gitignore e não pode ser commitado.
 //
 // Uso: node scripts/backup-legado.mjs
+//      node scripts/backup-legado.mjs --colecoes=pastas_operacionais,configuracoes   (outras coleções)
 
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -12,7 +13,8 @@ import { DocumentReference, GeoPoint, Timestamp, getFirestore } from "firebase-a
 const raiz = path.resolve(import.meta.dirname, "..");
 config({ path: path.join(raiz, ".env.local") });
 
-const COLECOES = [
+const pedidas = process.argv.find((a) => a.startsWith("--colecoes="))?.slice("--colecoes=".length).split(",").filter(Boolean);
+const COLECOES = pedidas ?? [
   "registros",
   "importacoes",
   "tarefas",
@@ -72,7 +74,7 @@ const agora = new Date();
 const d2 = (n) => String(n).padStart(2, "0");
 const carimbo = `${agora.getFullYear()}-${d2(agora.getMonth() + 1)}-${d2(agora.getDate())}-${d2(agora.getHours())}${d2(agora.getMinutes())}`;
 const pasta = path.join(raiz, "backups");
-const arquivo = path.join(pasta, `legado-portal-repasse-${carimbo}.json`);
+const arquivo = path.join(pasta, `${pedidas ? "backup" : "legado"}-portal-repasse-${carimbo}.json`);
 mkdirSync(pasta, { recursive: true });
 // "wx": nunca sobrescreve um backup que já exista.
 writeFileSync(arquivo, JSON.stringify({ projeto: projectId, geradoEm: agora.toISOString(), contagem, documentos }, null, 1), { flag: "wx" });
