@@ -8,6 +8,7 @@ import { datasDosFeriados, type Feriado } from "@/lib/kanban/feriados";
 import { emEspera, esperaVencida, type MotivoRetorno, type StatusOperacional } from "@/lib/kanban/espera";
 import { primeiroNome } from "@/lib/kanban/iaCard";
 import { distribuir, type PastaOperacional } from "@/lib/kanban/pastas";
+import { concluida } from "@/lib/kanban/situacao";
 import { responsavelPadrao } from "@/lib/services/taskRouter";
 
 /** Um documento por card de regra. Só o servidor (Admin SDK) lê e grava. */
@@ -20,6 +21,7 @@ export interface EstadoDoAlerta {
   aguardandoPrazoEm?: string;
   aguardandoMotivo?: string;
   aguardandoPorUid?: string;
+  aguardandoPorNome?: string;
   /** As pastas que estavam no lote quando ele foi cobrado. */
   cobradas?: string[];
   mensagem?: string;
@@ -70,8 +72,10 @@ export function separarPorVolume(
   const grupos = new Map<string, { regra: Regra; pastas: AlertaDeLote["pastas"] }>();
   for (const pasta of pastas) {
     const { regra, praca } = distribuir(pasta, regras, empreendimentos);
-    if (temCardIndividual(pasta, regra, praca, feriados, agora)) individuais.push(pasta);
-    if (!gatilhos(regra).volume) continue;
+    // Concluída fica visível em "Concluídos" e não conta como parada no lote.
+    const feita = concluida(pasta);
+    if (feita || temCardIndividual(pasta, regra, praca, feriados, agora)) individuais.push(pasta);
+    if (feita || !gatilhos(regra).volume) continue;
     const grupo = grupos.get(regra.id) ?? { regra, pastas: [] };
     grupo.pastas.push({ ...pasta, praca });
     grupos.set(regra.id, grupo);
@@ -86,7 +90,7 @@ export function separarPorVolume(
     doGrupo.sort((a, b) => a.etapaDesde.localeCompare(b.etapaDesde) || a.cliente.localeCompare(b.cliente, "pt-BR"));
     const pracas = [...new Set(doGrupo.map((p) => p.praca))];
     const praca = regra.praca || (pracas.length === 1 ? pracas[0] : "");
-    const responsavel = primeiroNome((migrarGatilhos(regra) as Partial<Regra>).responsavelAlertaVolumeNome || regra.colaboradorNome) || responsavelPadrao(regra.cargo, praca);
+    const responsavel = primeiroNome((migrarGatilhos(regra) as Partial<Regra>).responsavelAlertaVolumeNome || regra.colaboradorNome) || responsavelPadrao(regra.cargo, praca, regra.codigo);
     const estado = estados[id] ?? {};
     const cobradas = new Set(estado.cobradas ?? []);
     // Pasta que não estava na cobrança devolve o lote à fila, como uma novidade da planilha.

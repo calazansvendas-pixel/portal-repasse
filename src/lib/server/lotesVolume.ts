@@ -72,6 +72,7 @@ export async function aguardarLote(
       aguardandoPrazoEm: prazoEm,
       aguardandoMotivo: motivo,
       aguardandoPorUid: autor.uid,
+      aguardandoPorNome: autor.nome ?? "",
       cobradas: alerta.pastas.map((p) => p.id),
       encerradoEm: "",
     },

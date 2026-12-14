@@ -262,9 +262,14 @@ conferir("5.05 pede o e-mail completo com a carta", /e-mail completo/.test(regra
 const { pracaDaPasta, responsavelPadrao } = lib("services/taskRouter");
 const quemCuida = (produto, praca = "", cargo = "assistente") => responsavelPadrao(cargo, pracaDaPasta(produto, praca));
 conferir("Morada Vitória, Vitória e Jardim Camburi → Catharina", [quemCuida("Morada Vitória"), quemCuida("Outro", "Vitória"), quemCuida("Outro", "Loja Jardim Camburi")].every((n) => n === "Catharina"));
-conferir("Vila Velha → Andressa", ["Vista do Arvoredo", "VISTA DOS ARAÇÁS", "Passeio das Águas"].every((p) => quemCuida(p) === "Andressa") && quemCuida("Outro", "Vila Velha") === "Andressa");
-conferir("Serra → Eliane", ["Vista dos Colibris", "Vista Tropical", "Residencial Colina das Amoras"].every((p) => quemCuida(p) === "Eliane") && quemCuida("Outro", "Serra") === "Eliane");
+conferir("Vila Velha → Eliane", ["Vista do Arvoredo", "VISTA DOS ARAÇÁS", "Passeio das Águas"].every((p) => quemCuida(p) === "Eliane") && quemCuida("Outro", "Vila Velha") === "Eliane");
+conferir("Serra → Catharina", ["Vista dos Colibris", "Vista Tropical", "Residencial Colina das Amoras"].every((p) => quemCuida(p) === "Catharina") && quemCuida("Outro", "Serra") === "Catharina");
 conferir("etapa de analista → Paulo", quemCuida("Vista dos Colibris", "", "analista") === "Paulo");
+const daEtapa = (codigo, praca) => responsavelPadrao(regraPadrao(codigo).cargo, praca, codigo);
+conferir("etapas de assistente seguem a praça", ["0.01", "0.07", "0.10", "1.17", "2.05", "3.07", "3.10", "3.11"].every((c) => regraPadrao(c).cargo === "assistente" && daEtapa(c, "Serra") === "Catharina" && daEtapa(c, "Vila Velha") === "Eliane" && daEtapa(c, "Vitória") === "Catharina" && daEtapa(c, "Jardim Camburi") === "Catharina"));
+conferir("etapas da Andressa em qualquer praça", ["0.04", "0.15", "2.04", "2.07", "2.08", "2.09", "5.03", "5.04", "5.05", "5.06", "5.07", "5.17", "9.01", "9.09"].every((c) => PRACAS_OFICIAIS.every((p) => daEtapa(c, p) === "Andressa")));
+conferir("3.99 → Paulo em qualquer praça", PRACAS_OFICIAIS.every((p) => daEtapa("3.99", p) === "Paulo"));
+conferir("cargo acompanha a pessoa fixa", ["0.04", "0.15", "2.09", "5.03", "9.09"].every((c) => regraPadrao(c).cargo === "analista") && regraPadrao("3.99").cargo === "coordenador");
 conferir("praça desconhecida fica sem responsável", quemCuida("Outro", "Linhares") === "");
 
 // ---------------------------------------------------------------------------- planilha
@@ -359,7 +364,7 @@ function bancoDaFila() {
       get: async () => ({
         docs:
           nome === "users"
-            ? [{ id: "uid-paulo", data: () => ({ nome: "Paulo Fianco", ativo: true }) }]
+            ? [{ id: "uid-paulo", data: () => ({ nome: "Paulo Fianco", ativo: true }) }, { id: "uid-andressa", data: () => ({ nome: "Andressa Teste", ativo: true }) }]
             : [...docs].filter(([c]) => c.split("/").length === 2 && c.startsWith(`${nome}/`)).map(([c, d]) => ({ id: c.split("/")[1], data: () => d })),
       }),
     }),
@@ -388,6 +393,7 @@ conferir("1ª importação cria as pastas", r1.novas === 3 && r1.atualizadas ===
 conferir("grava a política só das etapas sem regra", r1.regrasSugeridas.join(",") === "0.99,2.05" && fila.docs.get("configuracoes_etapas/2.05").origem === "sugerida_ia");
 conferir("regra salva pelo gestor fica intacta", fila.docs.get("configuracoes_etapas/0.07") === manual);
 conferir("etapa de analista nasce com o Paulo", fila.docs.get("configuracoes_etapas/0.99").colaboradorNome === "Paulo Fianco");
+conferir("etapa de assistente nasce sem pessoa fixa", fila.docs.get("configuracoes_etapas/2.05").colaboradorId === "");
 const antesDaPrevia = JSON.stringify([...fila.docs]);
 const previa = await conferirImportacao(fila, [{ ...base, etapa: "3.07" }, { ...base, cliente: "Maria", etapa: "0.07" }, { ...base, cliente: "Novo" }, { ...base, cliente: "Novo" }]);
 conferir("conferência separa mudou, mesma etapa e nova (sem repetir)", previa.map((i) => i.situacao).join(",") === "mudou,mesma,nova" && previa[0].etapaAnterior === "2.05");
@@ -438,7 +444,8 @@ conferir("reimportar preserva o que já foi baixado", filaPortal.docs.get(`pasta
 
 const fala = mensagemDaPasta(regraPadrao("3.99"), card({ etapa: "3.99", observacao: "Solicitada por outra equipe" }), { falouPorTelefone: true });
 conferir("3.99 de outra equipe explica a regra dos 30 dias", /30 dias/.test(fala) && /conversamos por telefone/.test(fala));
-conferir("card distribui pela política", distribuir(card(), [], []).responsavel === "Eliane");
+conferir("card distribui pela política", distribuir(card(), [], []).responsavel === "Catharina");
+conferir("card de etapa da Andressa ignora a praça", distribuir(card({ etapa: "5.03" }), [], []).responsavel === "Andressa");
 
 const { gerarComIA } = lib("server/ia");
 delete process.env.GEMINI_API_KEY;
@@ -1457,6 +1464,81 @@ conferir("a espera usa o SLA do card", gravada(w).aguardandoPrazoEm === prazoDeE
       !trocaDeTela(clique, link(aqui + "#x"), aqui) &&
       !trocaDeTela(clique, link("https://exemplo.test/x"), aqui)
   );
+}
+
+// ---------------------------------------------------------------------------- filtros de situação
+{
+const { concluirAcao, reabrirAcao, colocarEmAguardando, guardarMensagemCopiada } = lib("server/operacao");
+const { dispararPorDias } = lib("server/gatilhoDias");
+const { importarPastas, listarPastas, idDaPasta } = lib("server/pastas");
+const { separarPorVolume } = lib("kanban/loteVolume");
+const { regraPadrao } = lib("etapas/regras");
+const { concluida, ultimaPassagem, avancoRecente, atraso, situacaoDoCard, pertenceA, ABAS } = lib("kanban/situacao");
+const gestor = { uid: "u1", nome: "Gestora Ana" };
+const linha = { ...base, cliente: "Carla Filtro", numero: "777", etapa: "0.07", observacao: "", motivo: "", dataEtapa: null };
+const em = (d) => `2026-08-${d}T12:00:00.000Z`;
+const id = idDaPasta(linha);
+const db = bancoDaFila();
+const regra = { ...regraPadrao("0.07"), alertarPorDias: false };
+db.docs.set("configuracoes_etapas/0.07", regra);
+const card = () => ({ ...db.docs.get(`pastas_operacionais/${id}`), id });
+const sit = (d) => situacaoDoCard(card(), regra, new Date(em(d)));
+const eventos = (t) => [...db.docs].filter(([c, v]) => c.startsWith("eventos_auditoria/") && v.tipoEvento === t).length;
+
+await importarPastas(db, [linha], "a.xlsx", gestor, em("03"));
+conferir("cinco abas, a primeira é Pendentes", ABAS.length === 5 && ABAS[0].id === "pendentes");
+conferir("dentro do SLA é pendente", sit("05") === "PENDENTE" && atraso(card(), regra, new Date(em("10"))) === null);
+conferir("passou do SLA é atrasado, com os dias além do prazo", sit("12") === "ATRASADO" && atraso(card(), regra, new Date(em("12"))).dias === 2);
+
+await colocarEmAguardando(db, id, "Cobrei", gestor, em("04"));
+conferir("cobrada fica aguardando, com quem cobrou", sit("05") === "AGUARDANDO" && card().aguardandoPorNome === "Gestora Ana");
+
+await guardarMensagemCopiada(db, card(), "Oi, corretor!", gestor, em("04"));
+conferir("conclui a ação", (await concluirAcao(db, id, "Documentos recebidos", gestor, em("05"))) === "ok");
+conferir(
+  "concluída guarda quem, quando, resumo e mensagem",
+  sit("12") === "CONCLUIDO" && card().conclusao.porNome === "Gestora Ana" && card().conclusao.em === em("05") && card().conclusao.resumo === "Documentos recebidos" && card().conclusao.mensagem === "Oi, corretor!" && !card().aguardandoPrazoEm && !card().aguardandoPorNome && eventos("ACAO_CONCLUIDA") === 1
+);
+conferir("não conclui duas vezes", (await concluirAcao(db, id, "", gestor, em("05"))) === "ja_concluida");
+await importarPastas(db, [linha], "b.xlsx", gestor, em("06"));
+conferir("planilha sem novidade mantém concluída", concluida(card()));
+await importarPastas(db, [{ ...linha, observacao: "Faltou holerite" }], "c.xlsx", gestor, em("06"));
+conferir("observação nova reabre", !card().conclusao && sit("07") === "PENDENTE" && card().retornoMotivo === "OBSERVACAO_ALTERADA");
+
+await concluirAcao(db, id, "", gestor, em("07"));
+conferir("reabre à mão", (await reabrirAcao(db, id, gestor, em("07"))) && !card().conclusao && eventos("ACAO_REABERTA") === 1 && !(await reabrirAcao(db, id, gestor, em("07"))));
+
+await concluirAcao(db, id, "", gestor, em("07"));
+await importarPastas(db, [{ ...linha, observacao: "Faltou holerite", etapa: "0.99" }], "d.xlsx", gestor, em("10"));
+const passagem = ultimaPassagem(card());
+conferir("troca de etapa reabre", !card().conclusao && card().etapa === "0.99");
+conferir("avanço mostra de onde veio e quem importou", passagem.de === "0.07" && passagem.para === "0.99" && passagem.sentido === "avanco" && passagem.porNome === "Gestora Ana");
+conferir("avanço conta como feito por 7 dias", !!avancoRecente(card(), new Date(em("15"))) && avancoRecente(card(), new Date(em("20"))) === null);
+await importarPastas(db, [{ ...linha, etapa: "0.07" }], "e.xlsx", gestor, em("11"));
+conferir("voltar de etapa é retorno, não conclusão", ultimaPassagem(card()).sentido === "retorno" && avancoRecente(card(), new Date(em("12"))) === null);
+
+conferir(
+  "cada situação cai na aba certa",
+  pertenceA("pendentes", "ATRASADO", false) && pertenceA("atrasados", "ATRASADO", false) && !pertenceA("atrasados", "AGUARDANDO", false) && !pertenceA("pendentes", "CONCLUIDO", false) &&
+    pertenceA("concluidos", "PENDENTE", true) && pertenceA("pendentes", "PENDENTE", true) && !pertenceA("concluidos", "PENDENTE", false) && pertenceA("todos", "AGUARDANDO", false)
+);
+
+// Gatilho de dias: concluir vale como cobrança, e o ciclo seguinte traz de volta.
+const porDias = bancoDaFila();
+porDias.docs.set("configuracoes_etapas/0.07", { ...regraPadrao("0.07"), alertarPorDias: true, diasParaAlerta: 5 });
+await importarPastas(porDias, [linha], "a.xlsx", gestor, em("03"));
+await concluirAcao(porDias, id, "", gestor, em("10"));
+await dispararPorDias(porDias, await listarPastas(porDias), em("11"));
+conferir("concluída no ciclo atual não volta", !!porDias.docs.get(`pastas_operacionais/${id}`).conclusao);
+const [voltou] = await dispararPorDias(porDias, await listarPastas(porDias), em("17"));
+conferir("no ciclo seguinte volta para a fila", !voltou.conclusao && voltou.retornoMotivo === "DIAS_NA_ETAPA" && !porDias.docs.get(`pastas_operacionais/${id}`).conclusao);
+
+// Lote por volume: concluída não conta como parada, mas continua visível.
+const volume = { ...regraPadrao("0.07"), cardNaEntrada: false, alertarPorDias: false, alertarPorVolume: true, limiteVolume: 1 };
+const pasta = (n, extra = {}) => ({ ...card(), id: `p${n}`, etapa: "0.07", ...extra });
+const feita = pasta(3, { conclusao: { em: em("11"), etapaDesde: card().etapaDesde } });
+const separado = separarPorVolume([pasta(1), pasta(2), feita], [volume], [], {}, new Date(em("12")));
+conferir("concluída sai do lote e segue com card", separado.alertas[0].pastas.length === 2 && separado.individuais.map((p) => p.id).join() === "p3");
 }
 
 console.log(falhas ? `${falhas} FALHA(S) de ${total}` : `TUDO OK (${total} verificações)`);

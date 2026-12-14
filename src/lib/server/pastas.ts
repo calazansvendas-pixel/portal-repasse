@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { etapaDoCatalogo, registrarEtapas, type EtapaExtra } from "@/lib/etapas/catalogo";
-import { COLECAO_REGRAS, ORIGEM_SUGERIDA, regraPadrao } from "@/lib/etapas/regras";
+import { COLECAO_REGRAS, ORIGEM_SUGERIDA, regraPadrao, responsavelDaEtapa } from "@/lib/etapas/regras";
 import { listarRegras } from "@/lib/server/etapas";
 import { COLECAO_PASTAS, chaveChecklist, chavePasta, type Importacao, type PastaOperacional } from "@/lib/kanban/pastas";
 import { chave, documentosDaPasta, idDoExtra, type ItemEspecifico } from "@/lib/kanban/documentos";
@@ -18,13 +18,12 @@ import {
   type Selecionada,
 } from "@/lib/kanban/lotes";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
-import { motivoDoRetorno } from "@/lib/kanban/espera";
+import { motivoDaNovidade, motivoDoRetorno } from "@/lib/kanban/espera";
 import { decidirIA, hashConteudo } from "@/lib/kanban/iaCard";
 import { dispararPorDias } from "@/lib/server/gatilhoDias";
 import { encerrarLotesDentroDoLimite, lerEstados } from "@/lib/server/lotesVolume";
 import { camposDeRetorno, eventoDeRetorno } from "@/lib/server/operacao";
 import { registrarEventos, type Autor, type EventoPendente } from "@/lib/server/auditoria";
-import { ANALISTA_PADRAO } from "@/lib/services/taskRouter";
 import { normalize } from "@/lib/utils/texto";
 
 export interface ResumoImportacao {
@@ -123,7 +122,7 @@ export async function importarPastas(
       const ref = colecao.doc(id);
       const antes = existentes[j].exists ? (existentes[j].data() as PastaOperacional) : null;
       const observacao = [linha.motivo && `Motivo: ${linha.motivo}`, linha.observacao].filter(Boolean).join(" · ");
-      const entrada: Importacao = { dataHora: agora, nomeArquivo, etapa: linha.etapa, observacao, importId, linha };
+      const entrada: Importacao = { dataHora: agora, nomeArquivo, etapa: linha.etapa, observacao, importId, porNome: autor.nome ?? "", linha };
       if (!antes) {
         resumo.novas++;
         // `create` nunca sobrescreve uma pasta que já exista.
@@ -153,7 +152,8 @@ export async function importarPastas(
         doGrupo.push({ tipo: "ETAPA_ALTERADA", pasta: depois, antes: anterior, detalhes: { importId, etapaAnterior: antes.etapa, etapaNova: linha.etapa } });
       }
       // Aguardando: etapa ou texto novo (ou prazo vencido) devolve a pasta à fila.
-      const retorno = motivoDoRetorno(antes, linha, agora);
+      // Concluída: etapa ou texto novo pede ação de novo.
+      const retorno = motivoDoRetorno(antes, linha, agora) ?? (antes.conclusao ? motivoDaNovidade(antes, linha) : null);
       if (retorno) doGrupo.push(eventoDeRetorno(anterior, retorno, { importId }));
       // Só com novidade: card repetido ou parado em "Aguardando" não gasta chamada.
       const decisao = decidirIA(antes, linha, antes.statusOperacional === "AGUARDANDO" && !retorno);
@@ -319,11 +319,11 @@ async function gravarRegrasSugeridas(db: Firestore, codigos: string[], autor: Au
   const faltando = codigos.filter((_, i) => !existentes[i].exists || excluida(i));
   if (!faltando.length) return [];
 
-  // As etapas de analista já nascem com a pessoa da política, se a conta existir e estiver ativa.
+  // Etapas com pessoa na política já nascem com ela, se a conta existir e estiver ativa. As demais
+  // ficam sem pessoa fixa, para a praça decidir.
   const usuarios = await db.collection("users").get();
-  const analista = usuarios.docs.find(
-    (d) => d.data().ativo === true && normalize(String(d.data().nome ?? "")).split(" ")[0] === normalize(ANALISTA_PADRAO)
-  );
+  const contaDe = (nome: string) =>
+    nome ? usuarios.docs.find((d) => d.data().ativo === true && normalize(String(d.data().nome ?? "")).split(" ")[0] === normalize(nome)) : undefined;
 
   const gravadas: string[] = [];
   for (const codigo of faltando.sort()) {
@@ -331,12 +331,12 @@ async function gravarRegrasSugeridas(db: Firestore, codigos: string[], autor: Au
     registrarEtapas(novas);
     const nomeEtapa = nomes.get(codigo);
     const padrao = regraPadrao(codigo);
-    const fixa = padrao.cargo === "analista" && analista;
+    const fixa = contaDe(responsavelDaEtapa(codigo, padrao.cargo));
     const resumo = "Política oficial gravada automaticamente na importação.";
     const regra = {
       ...padrao,
-      colaboradorId: fixa ? analista.id : "",
-      colaboradorNome: fixa ? String(analista.data().nome) : "",
+      colaboradorId: fixa?.id ?? "",
+      colaboradorNome: fixa ? String(fixa.data().nome) : "",
       origem: ORIGEM_SUGERIDA,
       ...(nomeEtapa ? { nomeEtapa, criadaAutomaticamente: true, revisadaPeloGestor: false } : {}),
       removida: false,

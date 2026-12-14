@@ -5,6 +5,7 @@ import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { datasDosFeriados } from "@/lib/kanban/feriados";
 import { emEspera, esperaVencida, prazoDeEspera, type MotivoRetorno, type NotaOperacional } from "@/lib/kanban/espera";
 import { COLECAO_PASTAS, distribuir, type PastaOperacional } from "@/lib/kanban/pastas";
+import { concluida, type Conclusao } from "@/lib/kanban/situacao";
 import { lerFeriados } from "@/lib/server/feriados";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
 import { listarRegras } from "@/lib/server/etapas";
@@ -21,6 +22,8 @@ export const camposDeRetorno = (motivo: MotivoRetorno, agora: string) => ({
   aguardandoPrazoEm: FieldValue.delete(),
   aguardandoMotivo: FieldValue.delete(),
   aguardandoPorUid: FieldValue.delete(),
+  aguardandoPorNome: FieldValue.delete(),
+  conclusao: FieldValue.delete(),
   retornoEm: agora,
   retornoMotivo: motivo,
 });
@@ -71,6 +74,8 @@ export async function colocarEmAguardando(
       aguardandoPrazoEm: prazoEm,
       aguardandoMotivo: motivo,
       aguardandoPorUid: autor.uid,
+      aguardandoPorNome: autor.nome ?? "",
+      conclusao: FieldValue.delete(),
       retornoEm: FieldValue.delete(),
       retornoMotivo: FieldValue.delete(),
     });
@@ -79,6 +84,57 @@ export async function colocarEmAguardando(
   if (typeof feito === "string") return feito;
   await registrarEventos(db, autor, [{ tipo: "STATUS_AGUARDANDO", pasta: feito.pasta, detalhes: { prazoEm: feito.prazoEm, slaDias: feito.dias, motivo } }]);
   return "ok";
+}
+
+/** Marca a ação como feita: a pasta sai da fila até a planilha trazer novidade ou alguém reabrir. */
+export async function concluirAcao(db: Firestore, id: string, resumo: string, autor: Autor, agora = new Date().toISOString()): Promise<"ok" | "nao_existe" | "ja_concluida"> {
+  const ref = db.collection(COLECAO_PASTAS).doc(id);
+  const feito = await db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return "nao_existe" as const;
+    const pasta = { ...(snap.data() as PastaOperacional), id };
+    if (concluida(pasta)) return "ja_concluida" as const;
+    const conclusao: Conclusao = {
+      em: agora,
+      porUid: autor.uid,
+      porNome: autor.nome ?? "",
+      etapaCodigo: pasta.etapa,
+      etapaDesde: pasta.etapaDesde,
+      resumo,
+      mensagem: pasta.ultimaMensagem?.etapaDesde === pasta.etapaDesde ? pasta.ultimaMensagem.texto : "",
+    };
+    t.update(ref, {
+      conclusao,
+      statusOperacional: "ATIVO",
+      aguardandoDesde: FieldValue.delete(),
+      aguardandoPrazoEm: FieldValue.delete(),
+      aguardandoMotivo: FieldValue.delete(),
+      aguardandoPorUid: FieldValue.delete(),
+      aguardandoPorNome: FieldValue.delete(),
+      retornoEm: FieldValue.delete(),
+      retornoMotivo: FieldValue.delete(),
+    });
+    return { pasta };
+  });
+  if (typeof feito === "string") return feito;
+  await registrarEventos(db, autor, [{ tipo: "ACAO_CONCLUIDA", pasta: feito.pasta, detalhes: { resumo } }]);
+  return "ok";
+}
+
+/** false = a pasta não está concluída. */
+export async function reabrirAcao(db: Firestore, id: string, autor: Autor, agora = new Date().toISOString()): Promise<boolean> {
+  const pasta = await retornar(db, id, concluida, "MANUAL", agora);
+  if (pasta) await registrarEventos(db, autor, [{ tipo: "ACAO_REABERTA", pasta, detalhes: { concluidaEm: pasta.conclusao?.em ?? null } }]);
+  return !!pasta;
+}
+
+/** Guarda o texto copiado, para o histórico do card mostrar o que foi enviado. */
+export async function guardarMensagemCopiada(db: Firestore, pasta: PastaOperacional, texto: string, autor: Autor, agora = new Date().toISOString()) {
+  if (!texto) return;
+  await db
+    .collection(COLECAO_PASTAS)
+    .doc(pasta.id)
+    .update({ ultimaMensagem: { texto, porNome: autor.nome ?? "", em: agora, etapaCodigo: pasta.etapa, etapaDesde: pasta.etapaDesde } });
 }
 
 /** Devolve à fila se `vale` ainda for verdade dentro da transação. */
@@ -119,7 +175,7 @@ export async function retornarVencidas(db: Firestore, pastas: PastaOperacional[]
   await registrarEventos(db, SISTEMA, eventos);
   return pastas.map((p) => {
     if (!voltaram.has(p.id)) return p;
-    const { aguardandoDesde: _d, aguardandoPrazoEm: _p, aguardandoMotivo: _m, aguardandoPorUid: _u, ...resto } = p;
+    const { aguardandoDesde: _d, aguardandoPrazoEm: _p, aguardandoMotivo: _m, aguardandoPorUid: _u, aguardandoPorNome: _n, ...resto } = p;
     return { ...resto, statusOperacional: "ATIVO", retornoEm: agora, retornoMotivo: "PRAZO_VENCIDO" };
   });
 }

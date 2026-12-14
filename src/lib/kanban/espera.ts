@@ -46,14 +46,23 @@ export const emEspera = (p: ComEspera, agora = new Date()) => p.statusOperaciona
 
 const texto = (v: string | undefined) => (v ?? "").replace(/\s+/g, " ").trim();
 
-/** Por que uma importação devolve a pasta à fila. null = continua aguardando. */
+/** O que a planilha trouxe de novo para a pasta. */
+export function motivoDaNovidade(
+  antes: Pick<PastaOperacional, "etapa" | "observacao" | "motivo">,
+  linha: Pick<LinhaImportada, "etapa" | "observacao" | "motivo">
+): "ETAPA_ALTERADA" | "OBSERVACAO_ALTERADA" | null {
+  if (antes.etapa !== linha.etapa) return "ETAPA_ALTERADA";
+  return texto(antes.observacao) !== texto(linha.observacao) || texto(antes.motivo) !== texto(linha.motivo) ? "OBSERVACAO_ALTERADA" : null;
+}
+
+/** Por que uma importação devolve à fila a pasta que estava aguardando. null = continua. */
 export function motivoDoRetorno(
   antes: PastaOperacional,
   linha: Pick<LinhaImportada, "etapa" | "observacao" | "motivo">,
   agora: string
 ): MotivoRetorno | null {
   if (antes.statusOperacional !== "AGUARDANDO") return null;
-  if (antes.etapa !== linha.etapa) return "ETAPA_ALTERADA";
-  if (texto(antes.observacao) !== texto(linha.observacao) || texto(antes.motivo) !== texto(linha.motivo)) return "OBSERVACAO_ALTERADA";
+  const novidade = motivoDaNovidade(antes, linha);
+  if (novidade) return novidade;
   return esperaVencida(antes, new Date(agora)) ? "PRAZO_VENCIDO" : null;
 }

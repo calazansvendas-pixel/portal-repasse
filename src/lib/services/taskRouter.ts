@@ -1,7 +1,7 @@
 // Quem recebe uma pasta e o que falar, a partir das regras do Painel de Controle das 26 Etapas.
 // Módulo puro: usado pelo Kanban, pelo servidor e pelos testes.
-import { chaveNome, ehGeral, regraPadrao, type Regra } from "@/lib/etapas/regras";
-import { etapaDoCatalogo, type CargoRegra } from "@/lib/etapas/catalogo";
+import { chaveNome, ehGeral, regraPadrao, responsavelPadrao, type Regra } from "@/lib/etapas/regras";
+import { etapaDoCatalogo } from "@/lib/etapas/catalogo";
 import { PRACAS_OFICIAIS } from "@/lib/pracas";
 import { PARAMETROS_PADRAO, reais, type Parametros } from "@/lib/parametros";
 
@@ -35,14 +35,6 @@ const PRACA_DO_PRODUTO: [string, string][] = [
   ["colina amoras", "Serra"],
 ];
 
-export const ASSISTENTE_DA_PRACA: Record<string, string> = {
-  Serra: "Eliane",
-  "Vila Velha": "Andressa",
-  Vitória: "Catharina",
-  "Jardim Camburi": "Catharina",
-};
-export const ANALISTA_PADRAO = "Paulo";
-
 /**
  * A praça de uma pasta: o empreendimento manda; depois o catálogo; por último o que veio na planilha
  * (reconhecendo uma praça oficial dentro do texto, como "Loja Serra").
@@ -57,11 +49,7 @@ export function pracaDaPasta(produto: string, naPlanilha: string, empreendimento
   return oficial ?? texto.trim();
 }
 
-/** Quem cuida quando a regra não fixa uma pessoa. "" = fila do cargo. */
-export function responsavelPadrao(cargo: CargoRegra, praca: string): string {
-  if (cargo === "analista") return ANALISTA_PADRAO;
-  return cargo === "assistente" ? ASSISTENTE_DA_PRACA[praca] ?? "" : "";
-}
+export { responsavelPadrao };
 
 /**
  * Vale o card mais específico da etapa: 1) praça e produto; 2) praça; 3) produto; 4) Todas/Todos

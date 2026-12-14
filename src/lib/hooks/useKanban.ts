@@ -172,7 +172,7 @@ export function useKanban() {
     chamar(`/${id}/mensagem`, "POST", { modo, falouPorTelefone, checklist, forcar });
 
   /** Só para o log de auditoria: uma falha aqui não interrompe quem copiou. */
-  const registrarCopia = (id: string, copia: { modo: string; falouPorTelefone: boolean; origem: "ia" | "regras" }) => {
+  const registrarCopia = (id: string, copia: { modo: string; falouPorTelefone: boolean; origem: "ia" | "regras"; texto: string }) => {
     chamar(`/${id}/mensagem`, "PUT", copia).catch(() => {});
   };
 
@@ -190,6 +190,8 @@ export function useKanban() {
   const adicionarNota = (id: string, texto: string) => gravar(`/${id}/notas`, "POST", { texto });
   const aguardar = (id: string, motivo: string) => gravar(`/${id}/aguardando`, "POST", { motivo });
   const retomar = (id: string) => gravar(`/${id}/aguardando`, "DELETE");
+  const concluir = (id: string, resumo: string) => gravar(`/${id}/concluir`, "POST", { resumo });
+  const reabrir = (id: string) => gravar(`/${id}/concluir`, "DELETE");
   const adicionarItem = (id: string, texto: string) => gravar(`/${id}/itens`, "POST", { texto });
   const removerItem = (id: string, item: string) => gravar(`/${id}/itens`, "DELETE", { item });
 
@@ -207,5 +209,5 @@ export function useKanban() {
     onRetomar: (id: string) => gravar(`/alertas/${id}/aguardando`, "DELETE"),
   };
 
-  return { lote, dados, erro, preparando, recarregar, baixar, gerarComIA, registrarCopia, adicionarNota, aguardar, retomar, adicionarItem, removerItem };
+  return { lote, dados, erro, preparando, recarregar, baixar, gerarComIA, registrarCopia, adicionarNota, aguardar, retomar, concluir, reabrir, adicionarItem, removerItem };
 }

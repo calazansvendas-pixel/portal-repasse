@@ -22,7 +22,9 @@ export type TipoEvento =
   | "ITEM_REMOVIDO"
   | "ALERTA_DIAS"
   | "STATUS_AGUARDANDO"
-  | "RETORNO_FILA_ATIVA";
+  | "RETORNO_FILA_ATIVA"
+  | "ACAO_CONCLUIDA"
+  | "ACAO_REABERTA";
 
 export type Autor = { uid: string; nome: string | null };
 

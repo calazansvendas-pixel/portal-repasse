@@ -14,6 +14,38 @@ export const DIAS_ALERTA_PADRAO = 5;
 export const MENSAGEM_CONFLITO =
   "Esta etapa foi alterada por outro gestor enquanto você editava. Atualize a página para ver a versão mais recente antes de salvar.";
 
+// Distribuição oficial. Vale quando o card não tem pessoa fixa.
+
+/** Etapas de Assistente: quem cuida depende da praça. */
+export const ASSISTENTE_DA_PRACA: Record<string, string> = {
+  Serra: "Catharina",
+  "Vila Velha": "Eliane",
+  Vitória: "Catharina",
+  "Jardim Camburi": "Catharina",
+};
+
+/** Etapas com a mesma pessoa em qualquer praça. */
+export const RESPONSAVEL_FIXO: Record<string, string> = {
+  ...Object.fromEntries(
+    ["0.04", "0.15", "2.04", "2.07", "2.08", "2.09", "5.03", "5.04", "5.05", "5.06", "5.07", "5.17", "9.01", "9.09"].map((c) => [c, "Andressa"])
+  ),
+  "3.99": "Paulo",
+};
+
+/** O cargo de quem tem pessoa fixa: substitui o do catálogo. */
+const CARGO_DE: Record<string, CargoRegra> = { Andressa: "analista", Paulo: "coordenador" };
+export const cargoDaEtapa = (codigo: string, doCatalogo: CargoRegra): CargoRegra => CARGO_DE[RESPONSAVEL_FIXO[codigo]] ?? doCatalogo;
+
+/** As demais etapas de Analista. */
+export const ANALISTA_PADRAO = "Paulo";
+
+/** Quem a política indica sem olhar a praça. "" = depende da praça ou da fila do cargo. */
+export const responsavelDaEtapa = (codigo: string, cargo: CargoRegra): string => RESPONSAVEL_FIXO[codigo] ?? (cargo === "analista" ? ANALISTA_PADRAO : "");
+
+/** Quem cuida quando o card não fixa uma pessoa. "" = fila do cargo. */
+export const responsavelPadrao = (cargo: CargoRegra, praca: string, codigo = ""): string =>
+  responsavelDaEtapa(codigo, cargo) || (cargo === "assistente" ? ASSISTENTE_DA_PRACA[praca] ?? "" : "");
+
 export interface DadosRegra {
   codigo: string;
   /** "" = todas as praças. */
@@ -148,7 +180,7 @@ export function regraPadrao(codigo: string): Regra {
     codigo,
     praca: "",
     produto: "",
-    cargo: etapa.cargo,
+    cargo: cargoDaEtapa(codigo, etapa.cargo),
     colaboradorId: "",
     colaboradorNome: "",
     proximaEtapa: etapa.destinos[0] ?? "",

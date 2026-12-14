@@ -5,6 +5,7 @@ import { COLECAO_PASTAS, type PastaOperacional } from "@/lib/kanban/pastas";
 import { registrarEventos } from "@/lib/server/auditoria";
 import { carregarContexto, gerarParaCard, type OpcoesDeGeracao } from "@/lib/server/iaCards";
 import { autorizarKanban } from "@/lib/server/kanban";
+import { guardarMensagemCopiada } from "@/lib/server/operacao";
 import { respostaDeErro } from "@/lib/server/usuarios";
 
 export const runtime = "nodejs";
@@ -32,20 +33,22 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 }
 
-/** A tela avisa que a mensagem foi copiada. Só grava o evento; o texto não é guardado. */
+/** A tela avisa que a mensagem foi copiada: grava o evento e, no card, o texto copiado. */
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     if (!/^[a-f0-9]{40}$/.test(params.id)) return NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
-    const corpo = (await req.json().catch(() => null)) as { modo?: unknown; falouPorTelefone?: unknown; origem?: unknown } | null;
+    const corpo = (await req.json().catch(() => null)) as { modo?: unknown; falouPorTelefone?: unknown; origem?: unknown; texto?: unknown } | null;
     const db = getAdminDb();
     const snap = await db.collection(COLECAO_PASTAS).doc(params.id).get();
     if (!snap.exists) return NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
+    const pasta = { ...(snap.data() as PastaOperacional), id: snap.id };
+    await guardarMensagemCopiada(db, pasta, typeof corpo?.texto === "string" ? corpo.texto.slice(0, 4000) : "", auth);
     await registrarEventos(db, auth, [
       {
         tipo: "MENSAGEM_COPIADA",
-        pasta: { ...(snap.data() as PastaOperacional), id: snap.id },
+        pasta,
         detalhes: {
           modo: typeof corpo?.modo === "string" ? corpo.modo.slice(0, 40) : null,
           origem: corpo?.origem === "ia" ? "ia" : "regras",

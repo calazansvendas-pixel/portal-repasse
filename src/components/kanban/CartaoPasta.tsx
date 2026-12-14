@@ -14,6 +14,7 @@ import {
   acaoPorDias,
   alertaDeDias,
   alertasDaPasta,
+  dataCurta,
   dataHoraCurta,
   estadoDaMensagem,
   mensagemDaPasta,
@@ -21,6 +22,7 @@ import {
   textoDaAcao,
   type PastaOperacional,
 } from "@/lib/kanban/pastas";
+import { atraso, avancoRecente, situacaoDoCard, ultimaPassagem } from "@/lib/kanban/situacao";
 import type { Parametros } from "@/lib/parametros";
 import type { Geracao } from "@/lib/server/iaCards";
 import { avisar } from "@/lib/store/avisos";
@@ -41,12 +43,27 @@ interface Props {
   iaDisponivel: boolean;
   onBaixar: (id: string, documento: string, marcado: boolean) => Promise<string | null>;
   onGerarIA: (id: string, modo: string, falouPorTelefone: boolean, checklist: ChecklistDoCard, forcar: boolean) => Promise<Geracao>;
-  onCopiar: (id: string, copia: { modo: string; falouPorTelefone: boolean; origem: "ia" | "regras" }) => void;
+  onCopiar: (id: string, copia: { modo: string; falouPorTelefone: boolean; origem: "ia" | "regras"; texto: string }) => void;
+  onConcluir: (id: string, resumo: string) => Promise<string | null>;
+  onReabrir: (id: string) => Promise<string | null>;
+  /** Abas "Aguardando" e "Concluídos": o card abre só com o carimbo, o resto a um clique. */
+  resumido: boolean;
   onAdicionarNota: (id: string, texto: string) => Promise<string | null>;
   onAguardar: (id: string, motivo: string) => Promise<string | null>;
   onRetomar: (id: string) => Promise<string | null>;
   onAdicionarItem: (id: string, texto: string) => Promise<string | null>;
   onRemoverItem: (id: string, item: string) => Promise<string | null>;
+}
+
+const quando = (iso: string) => dataHoraCurta(iso).replace(" ", " às ");
+
+function MensagemEnviada({ titulo, texto }: { titulo: string; texto: string }) {
+  return (
+    <details className="mt-1">
+      <summary className="cursor-pointer font-semibold text-morar-primary dark:text-brand-300">{titulo}</summary>
+      <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words">{texto}</p>
+    </details>
+  );
 }
 
 function Recolhivel({ titulo, children }: { titulo: string; children: ReactNode }) {
@@ -61,7 +78,7 @@ function Recolhivel({ titulo, children }: { titulo: string; children: ReactNode 
   );
 }
 
-export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feriados, parametrosProntos, iaDisponivel, onBaixar, onGerarIA, onCopiar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem }: Props) {
+export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feriados, parametrosProntos, iaDisponivel, onBaixar, onGerarIA, onCopiar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem, onConcluir, onReabrir, resumido }: Props) {
   const modos = modosDaEtapa(pasta.etapa);
   const [baixados, setBaixados] = useState<string[]>(pasta.checklist?.documentos ?? []);
   // Documento marcado por outra pessoa aparece quando o quadro é relido.
@@ -81,6 +98,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   const [motivo, setMotivo] = useState("");
   const [concluindo, setConcluindo] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  const [verTudo, setVerTudo] = useState(false);
 
   const aguardando = emEspera(pasta);
   // Venceu com o quadro aberto: já aparece como retorno, antes de o servidor gravar.
@@ -101,6 +119,12 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   }
 
   const alertas = alertasDaPasta(pasta, parametros, new Date(), feriados, regra);
+  const situacao = situacaoDoCard(pasta, regra, new Date(), feriados);
+  const atrasada = situacao === "ATRASADO" ? atraso(pasta, regra, new Date(), feriados) : null;
+  const passagem = ultimaPassagem(pasta);
+  const avanco = avancoRecente(pasta);
+  const feita = situacao === "CONCLUIDO" ? pasta.conclusao! : null;
+  const enviada = pasta.ultimaMensagem;
   // O que acabou de ser gerado vale mais que o gravado (que chega com o próximo carregamento).
   const ia: Geracao | null =
     gerada ?? (salva ? { mensagem: pasta.mensagemSugeridaIA ?? "", resumo: salva.resumo, orientacao: pasta.orientacaoIA, origem: "ia", meta: salva } : null);
@@ -170,7 +194,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
     try {
       await navigator.clipboard.writeText(mensagem);
       avisar("Mensagem copiada.", 3000, "info");
-      onCopiar(pasta.id, { modo, falouPorTelefone: falou, origem: daIA ? "ia" : "regras" });
+      onCopiar(pasta.id, { modo, falouPorTelefone: falou, origem: daIA ? "ia" : "regras", texto: mensagem });
     } catch {
       avisar("Não foi possível copiar. Selecione o texto e copie manualmente.");
     }
@@ -179,22 +203,30 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   return (
     <article className={cn("surface-card overflow-hidden", (destaque || metaDias) && "ring-2 ring-status-warning")}>
       <header className="card-header flex flex-col gap-1">
+        <p>
+          {atrasada ? (
+            <span className="badge badge-critico">{atrasada.motivo === "sla" ? `SLA Vencido · ${atrasada.dias}d` : `Parado há ${atrasada.dias}d (meta: ${metaDias}d)`}</span>
+          ) : (
+            <span className="badge bg-morar-tint text-morar-primary dark:bg-white/10 dark:text-brand-300">
+              {feita ? `Concluído por ${feita.porNome || "alguém"} em ${quando(feita.em)}` : aguardando ? `Aguardando desde ${dataCurta(pasta.aguardandoDesde!)}` : "Pendente"}
+            </span>
+          )}
+        </p>
         <h3 className="break-words text-sm font-bold text-ink-primary dark:text-white">{pasta.cliente}</h3>
+        <p className="break-words text-xs text-ink-secondary dark:text-white/70">
+          Etapa {pasta.etapa}
+          {passagem && ` · ${passagem.sentido === "avanco" ? "avançou" : "retornou"} da ${passagem.de} em ${dataCurta(passagem.em)}`}
+        </p>
         {pasta.numero && <p className="text-xs text-ink-muted">Pasta nº {pasta.numero}</p>}
         {pasta.corretor && <p className="break-words text-xs text-ink-muted">{pasta.corretor}</p>}
         <p className="text-xs font-semibold text-morar-primary dark:text-brand-300">
           {responsavel || "Sem responsável definido"}
           {praca && <span className="font-normal text-ink-muted"> • {praca}</span>}
         </p>
-        {(alertas.length > 0 || destaque || metaDias) && (
+        {(alertas.some((a) => a.id !== "sla") || destaque) && (
           <div className="flex flex-wrap gap-1 pt-1">
-            {metaDias && (
-              <span className="badge badge-critico">
-                Atingiu {diasNaEtapa} dias na etapa (meta: {metaDias}d)
-              </span>
-            )}
             {destaque && <span className={cn("badge", retorno === "PRAZO_VENCIDO" ? "badge-critico" : "badge-alerta")}>{ROTULO_RETORNO[retorno]}</span>}
-            {alertas.map((a) => (
+            {alertas.filter((a) => a.id !== "sla").map((a) => (
               <span key={a.id} title={a.detalhe} className={cn("badge", a.tom === "critico" ? "badge-critico" : "badge-alerta")}>
                 {a.rotulo}
               </span>
@@ -208,32 +240,51 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
           <section className="rounded-md border border-morar-divider bg-morar-soft p-2 text-xs text-ink-primary dark:border-white/10 dark:bg-white/5 dark:text-white">
             <h4 className="section-label mb-1">Aguardando retorno</h4>
             <p>
-              Desde {dataHoraCurta(pasta.aguardandoDesde!)} • prazo {dataHoraCurta(pasta.aguardandoPrazoEm!)}
+              Cobrado em {quando(pasta.aguardandoDesde!)}
+              {pasta.aguardandoPorNome && ` por ${pasta.aguardandoPorNome}`}
             </p>
+            <p>Aguardando até {quando(pasta.aguardandoPrazoEm!)}</p>
             {pasta.aguardandoMotivo && <p className="break-words">Motivo: {pasta.aguardandoMotivo}</p>}
-            <Botao tom="editar" className="mt-2 px-3" disabled={salvando} onClick={() => salvar(() => onRetomar(pasta.id))}>
-              Voltar para a fila
+            {enviada?.etapaDesde === pasta.etapaDesde && <MensagemEnviada titulo={`Mensagem copiada em ${quando(enviada.em)}`} texto={enviada.texto} />}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Botao tom="editar" className="px-3" disabled={salvando} onClick={() => salvar(() => onRetomar(pasta.id))}>
+                Voltar para a fila
+              </Botao>
+              <button type="button" className="btn-primary" disabled={salvando} onClick={() => salvar(() => onConcluir(pasta.id, pasta.aguardandoMotivo ?? ""))}>
+                Concluir ação
+              </button>
+            </div>
+          </section>
+        ) : feita ? (
+          <section className="rounded-md border border-morar-divider bg-morar-soft p-2 text-xs text-ink-primary dark:border-white/10 dark:bg-white/5 dark:text-white">
+            <h4 className="section-label mb-1">Ação concluída</h4>
+            <p>
+              {feita.porNome || "Sem nome"} em {quando(feita.em)}, na etapa {feita.etapaCodigo}
+            </p>
+            {feita.resumo && <p className="break-words">O que foi feito: {feita.resumo}</p>}
+            {feita.mensagem && <MensagemEnviada titulo="Mensagem copiada para envio" texto={feita.mensagem} />}
+            <Botao tom="editar" className="mt-2 px-3" disabled={salvando} onClick={() => salvar(() => onReabrir(pasta.id))}>
+              Reabrir para a fila
             </Botao>
           </section>
         ) : concluindo ? (
-          <form
-            className="flex flex-col gap-2"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (await salvar(() => onAguardar(pasta.id, motivo))) setConcluindo(false);
-            }}
-          >
-            <input className="input-field" aria-label="Motivo da espera (opcional)" placeholder="Motivo (opcional)" maxLength={140} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-            <p className="text-[11px] text-ink-muted">Volta para a fila em {prazoDeEspera(pasta.etapa, new Date().toISOString(), undefined, regra).dias} dia(s) útil(eis), ou antes se a planilha trouxer novidade.</p>
+          <div className="flex flex-col gap-2">
+            <input className="input-field" aria-label="O que foi feito (opcional)" placeholder="O que foi feito (opcional)" maxLength={140} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+            <p className="text-[11px] text-ink-muted">
+              Aguardar retorno: volta para a fila em {prazoDeEspera(pasta.etapa, new Date().toISOString(), undefined, regra).dias} dia(s) útil(eis). Concluir: a ação está feita. Nos dois casos, novidade na planilha traz o card de volta.
+            </p>
             <div className="flex flex-wrap gap-2">
-              <button type="submit" className="btn-primary" disabled={salvando}>
-                {salvando ? "Salvando…" : "Confirmar"}
+              <button type="button" className="btn-primary" disabled={salvando} onClick={async () => (await salvar(() => onAguardar(pasta.id, motivo))) && setConcluindo(false)}>
+                {salvando ? "Salvando…" : "Aguardar retorno"}
+              </button>
+              <button type="button" className="btn-primary" disabled={salvando} onClick={async () => (await salvar(() => onConcluir(pasta.id, motivo))) && setConcluindo(false)}>
+                Concluir ação
               </button>
               <Botao tom="editar" className="px-3" disabled={salvando} onClick={() => setConcluindo(false)}>
                 Cancelar
               </Botao>
             </div>
-          </form>
+          </div>
         ) : (
           // Tom suave, para não se confundir com a barra da etapa.
           <button
@@ -245,8 +296,27 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
           </button>
         )}
 
+        {resumido && avanco && (
+          <section className="rounded-md border border-morar-divider bg-morar-soft p-2 text-xs text-ink-primary dark:border-white/10 dark:bg-white/5 dark:text-white">
+            <h4 className="section-label mb-1">Avançou de etapa</h4>
+            <p className="break-words">
+              Da {avanco.de} para {avanco.para} em {quando(avanco.em)}
+              {avanco.porNome && `, na planilha importada por ${avanco.porNome}`}
+            </p>
+            {enviada && enviada.etapaDesde !== pasta.etapaDesde && <MensagemEnviada titulo={`Mensagem copiada por ${enviada.porNome || "alguém"} na etapa ${enviada.etapaCodigo}`} texto={enviada.texto} />}
+          </section>
+        )}
+
+        {resumido && (
+          <Botao tom="editar" className="px-3" aria-expanded={verTudo} onClick={() => setVerTudo((v) => !v)}>
+            {verTudo ? "Ocultar histórico" : "Ver histórico completo"}
+          </Botao>
+        )}
+
+        {/* Recolhido só esconde: o que foi digitado continua. */}
+        <div className={cn("flex flex-col gap-3", resumido && !verTudo && "hidden")}>
         <section>
-          <div className="rounded-md bg-morar-soft p-2 dark:bg-white/5">
+          <div className={cn("rounded-md bg-morar-soft p-2 dark:bg-white/5", feita && "hidden")}>
             <h4 className="section-label mb-1">Ação a seguir</h4>
             <p className="whitespace-pre-line break-words text-[13px] leading-relaxed text-ink-primary dark:text-white/90">
               {metaDias ? acaoPorDias(responsavel, pasta.cliente, pasta.etapa, diasNaEtapa, metaDias) : textoDaAcao(ia?.meta?.formato === FORMATO_DA_ACAO ? ia.orientacao : undefined, total - feitos, responsavel, pasta.cliente, pasta.etapa)}
@@ -426,6 +496,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
             </div>
           )}
         </section>
+        </div>
       </div>
     </article>
   );

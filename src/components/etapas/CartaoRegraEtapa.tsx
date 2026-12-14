@@ -6,7 +6,7 @@ import { Botao, Rotulo } from "@/components/admin/ui";
 import { ModalCopiarMensagem } from "@/components/etapas/ModalCopiarMensagem";
 import { CARGOS_REGRA, DESTINOS_ESPECIAIS, ETAPAS_26, nomeDoCargoRegra, rotuloDaEtapa, type CargoRegra } from "@/lib/etapas/catalogo";
 import { modosDaEtapa } from "@/lib/etapas/mensagens";
-import { DIAS_ALERTA_PADRAO, LIMITE_VOLUME_PADRAO, MENSAGEM_CONFLITO, ORIGEM_SUGERIDA, cardNoMesmoEscopo, chaveNome, ehGeral, etapaParaRevisar, gatilhos, migrarGatilhos, mensagemDuplicado, montarPainel, restaurarSalvo, rotuloDoCard, slaDaRegra, type DadosRegra, type Regra } from "@/lib/etapas/regras";
+import { DIAS_ALERTA_PADRAO, LIMITE_VOLUME_PADRAO, MENSAGEM_CONFLITO, ORIGEM_SUGERIDA, cardNoMesmoEscopo, chaveNome, ehGeral, etapaParaRevisar, gatilhos, migrarGatilhos, mensagemDuplicado, montarPainel, responsavelPadrao, restaurarSalvo, rotuloDoCard, slaDaRegra, type DadosRegra, type Regra } from "@/lib/etapas/regras";
 import { useAvisoDeSaida } from "@/lib/hooks/useAvisoDeSaida";
 import type { Colaborador, ResultadoSalvar } from "@/lib/hooks/useRegrasEtapas";
 import { avisar } from "@/lib/store/avisos";
@@ -53,6 +53,7 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
   const mudar = (campos: Partial<DadosRegra>) => setRascunho((r) => ({ ...r, ...campos }));
   const log = base.ultimaAlteracao;
   const mensagem = rascunho.mensagens[modo] ?? "";
+  const automatico = responsavelPadrao(rascunho.cargo, rascunho.praca, rascunho.codigo);
 
   const adicional = regra.id !== regra.codigo;
   const novo = adicional && !base.ultimaAlteracao;
@@ -243,7 +244,9 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
             value={rascunho.colaboradorId}
             onChange={(e) => mudar({ colaboradorId: e.target.value, colaboradorNome: colaboradores.find((c) => c.uid === e.target.value)?.nome ?? "" })}
           >
-            <option value="">Fila do cargo (sem pessoa fixa)</option>
+            <option value="">
+              {automatico ? `Padrão oficial: ${automatico}` : rascunho.cargo === "assistente" ? "Padrão oficial: conforme a praça" : "Fila do cargo (sem pessoa fixa)"}
+            </option>
             {rascunho.colaboradorId && !colaboradores.some((c) => c.uid === rascunho.colaboradorId) && (
               <option value={rascunho.colaboradorId}>{rascunho.colaboradorNome} (inativo)</option>
             )}

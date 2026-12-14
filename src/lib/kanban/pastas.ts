@@ -9,6 +9,7 @@ import { documentosDaPasta, type ItemEspecifico } from "@/lib/kanban/documentos"
 import { exigenciasDaObservacao } from "@/lib/kanban/exigencias";
 import { ETAPAS_ENCERRADAS, cabeRessalva, estadoDoPrompt, orientacaoProibida, primeiroNome, situacaoDaEntrada, variante, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
 import type { EstadoPasta } from "@/lib/kanban/lotes";
+import type { Conclusao } from "@/lib/kanban/situacao";
 import type { MotivoRetorno, NotaOperacional, StatusOperacional } from "@/lib/kanban/espera";
 import type { LinhaImportada } from "@/lib/kanban/planilha";
 import { PARAMETROS_PADRAO, reais, type Parametros } from "@/lib/parametros";
@@ -24,6 +25,8 @@ export interface Importacao {
   observacao: string;
   /** Lote que trouxe a entrada. Ausente nas importações anteriores ao registro de lotes. */
   importId?: string;
+  /** Quem importou a planilha. */
+  porNome?: string;
   /** A linha da planilha, para refazer o estado quando um lote é excluído. Não vai para a tela. */
   linha?: LinhaImportada;
 }
@@ -61,6 +64,11 @@ export interface PastaOperacional extends LinhaImportada {
   aguardandoPrazoEm?: string;
   aguardandoMotivo?: string;
   aguardandoPorUid?: string;
+  aguardandoPorNome?: string;
+  /** Ação marcada como feita (ver lib/kanban/situacao). */
+  conclusao?: Conclusao;
+  /** A última mensagem que alguém copiou para enviar. */
+  ultimaMensagem?: { texto: string; porNome: string; em: string; etapaCodigo: string; etapaDesde: string };
   /** Ciclo de recobrança por dias parados já disparado; só vale para a mesma entrada e a mesma meta. */
   alertaDias?: { etapaDesde: string; ciclo: number; meta: number; em: string };
   /** Último retorno à fila, para destacar o card. */
@@ -107,7 +115,7 @@ export function distribuir(pasta: PastaOperacional, regras: Regra[], empreendime
   if (responsavelAlertaDias && alertaDeDias(pasta, regra)) {
     regra = { ...regra, colaboradorId: responsavelAlertaDias, colaboradorNome: responsavelAlertaDiasNome ?? "" };
   }
-  const responsavel = regra.colaboradorNome.trim().split(" ")[0] || responsavelPadrao(regra.cargo, praca);
+  const responsavel = regra.colaboradorNome.trim().split(" ")[0] || responsavelPadrao(regra.cargo, praca, regra.codigo);
   return { regra, praca, responsavel };
 }
 

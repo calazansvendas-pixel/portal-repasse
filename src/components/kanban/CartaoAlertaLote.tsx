@@ -90,7 +90,8 @@ export function CartaoAlertaLote({ alerta, feriados, iaDisponivel, onGerar, onCo
           <section className="rounded-md border border-morar-divider bg-morar-soft p-2 text-xs text-ink-primary dark:border-white/10 dark:bg-white/5 dark:text-white">
             <h4 className="section-label mb-1">Aguardando retorno</h4>
             <p>
-              Desde {dataHoraCurta(estado.aguardandoDesde!)} • prazo {dataHoraCurta(estado.aguardandoPrazoEm!)}
+              Cobrado em {dataHoraCurta(estado.aguardandoDesde!)}
+              {estado.aguardandoPorNome && ` por ${estado.aguardandoPorNome}`} • aguardando até {dataHoraCurta(estado.aguardandoPrazoEm!)}
             </p>
             {estado.aguardandoMotivo && <p className="break-words">Motivo: {estado.aguardandoMotivo}</p>}
             <Botao tom="editar" className="mt-2 px-3" disabled={salvando} onClick={() => salvar(() => onRetomar(alerta.id))}>

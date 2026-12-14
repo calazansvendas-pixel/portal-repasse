@@ -3,6 +3,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { gatilhos, type Regra } from "@/lib/etapas/regras";
 import { diasUteisEntre } from "@/lib/kanban/diasUteis";
 import { emEspera } from "@/lib/kanban/espera";
+import { concluida } from "@/lib/kanban/situacao";
 import { datasDosFeriados, FERIADOS_PADRAO, type Feriado } from "@/lib/kanban/feriados";
 import { COLECAO_PASTAS, distribuir, type PastaOperacional } from "@/lib/kanban/pastas";
 import { registrarEventos, type EventoPendente } from "@/lib/server/auditoria";
@@ -30,7 +31,9 @@ function cicloDevido(p: PastaOperacional, c: Contexto, agora: string) {
   const dias = diasEm(agora);
   const ciclo = Math.floor(dias / meta);
   const disparado = p.alertaDias?.etapaDesde === p.etapaDesde && p.alertaDias.meta === meta ? p.alertaDias.ciclo : 0;
-  const cobrado = emEspera(p, new Date(agora)) && p.aguardandoDesde ? Math.floor(diasEm(p.aguardandoDesde) / meta) : 0;
+  // Concluir a ação também conta como cobrança: só um ciclo novo traz o card de volta.
+  const cobradaEm = emEspera(p, new Date(agora)) ? p.aguardandoDesde : concluida(p) ? p.conclusao!.em : undefined;
+  const cobrado = cobradaEm ? Math.floor(diasEm(cobradaEm) / meta) : 0;
   return ciclo > Math.max(disparado, cobrado) ? { ciclo, meta, dias } : null;
 }
 
@@ -54,7 +57,7 @@ export async function dispararPorDias(db: Firestore, pastas: PastaOperacional[],
       const devido = cicloDevido(pasta, contexto, agora);
       if (!devido) return null;
       const alertaDias = { etapaDesde: pasta.etapaDesde, ciclo: devido.ciclo, meta: devido.meta, em: agora };
-      const voltou = pasta.statusOperacional === "AGUARDANDO";
+      const voltou = pasta.statusOperacional === "AGUARDANDO" || concluida(pasta);
       t.update(ref, { alertaDias, ...(voltou ? camposDeRetorno("DIAS_NA_ETAPA", agora) : {}) });
       return { pasta, alertaDias, voltou, dias: devido.dias };
     });
@@ -62,7 +65,7 @@ export async function dispararPorDias(db: Firestore, pastas: PastaOperacional[],
     const { pasta, alertaDias, voltou, dias } = feito;
     eventos.push({ tipo: "ALERTA_DIAS", pasta: { ...pasta, alertaDias }, detalhes: { dias, meta: alertaDias.meta, ciclo: alertaDias.ciclo } });
     if (voltou) eventos.push(eventoDeRetorno(pasta, "DIAS_NA_ETAPA"));
-    const { aguardandoDesde: _d, aguardandoPrazoEm: _p, aguardandoMotivo: _m, aguardandoPorUid: _u, ...resto } = lida;
+    const { aguardandoDesde: _d, aguardandoPrazoEm: _p, aguardandoMotivo: _m, aguardandoPorUid: _u, aguardandoPorNome: _n, conclusao: _c, ...resto } = lida;
     novas.set(lida.id, voltou ? { ...resto, alertaDias, statusOperacional: "ATIVO", retornoEm: agora, retornoMotivo: "DIAS_NA_ETAPA" } : { ...lida, alertaDias });
   }
   await registrarEventos(db, SISTEMA, eventos);
