@@ -147,7 +147,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   // O campo nasce em branco: só a IA (a pedido) o preenche. Sem IA, ou se ela falhar, valem as regras.
   const situacaoAtual = `${modo}|${falou}`;
   const pelasRegras = !daIA && (!iaDisponivel || semResposta === situacaoAtual);
-  const mensagem = daIA ? comRodape(preencherPasta(daIA.mensagem, pasta), pasta.etapa) : (pelasRegras ? mensagemDaPasta(regra, pasta, { modo, falouPorTelefone: falou, parametros, documentos: documentosDaTela }) : "");
+  const mensagem = daIA ? comRodape(preencherPasta(daIA.mensagem, pasta), pasta.etapa) : (pelasRegras ? preencherPasta(mensagemDaPasta(regra, pasta, { modo, falouPorTelefone: falou, parametros, documentos: documentosDaTela }), pasta) : "");
   // O que está na caixa: é isto que se copia e se registra.
   const edicao = editado?.situacao === situacaoAtual ? editado.texto : null;
   const texto = edicao ?? mensagem;

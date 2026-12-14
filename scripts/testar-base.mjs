@@ -1594,6 +1594,8 @@ conferir("resumo do WhatsApp usa negrito e o completo traz as fichas", textoWhat
   const texto = mensagemDaPasta(regra, pasta);
   conferir("{imobiliaria} e variações saem com o nome da imobiliária, sem chaves", texto.startsWith("Olá! Cordeiro Imóveis, cadastro de Ana. Cordeiro Imóveis / Cordeiro Imóveis / Cordeiro Imóveis") && !/[{}]/.test(texto));
   conferir("a coluna Imobiliária vale mais que o corretor; sem nenhum, parceiro", nomeDaImobiliaria({ imobiliaria: "MGF Negócios", corretor: "Zé · Outra" }) === "MGF Negócios" && nomeDaImobiliaria({ corretor: "Zé · OUTRA CASA" }) === "Outra Casa" && nomeDaImobiliaria({ corretor: "" }) === "parceiro");
+  conferir("{imobiliaria} sem nome vira parceiro e {cliente} é preenchido", preencherPasta("Olá, {imobiliaria}! { Cliente }", { cliente: "Ana", imobiliaria: "", corretor: "" }) === "Olá, parceiro! Ana");
+  conferir("nenhuma chave sai crua, mesmo desconhecida", preencherPasta("Olá {nome}! Pasta de {cliente}. {observacao}", pasta) === "Olá! Pasta de Ana.");
   conferir("mensagem já salva com a chave crua é preenchida na exibição", preencherPasta("Olá! {imobiliária}, {cliente} ({empreendimento}, {unidade})", pasta) === "Olá! Cordeiro Imóveis, Ana (Vista, 101)");
 }
 

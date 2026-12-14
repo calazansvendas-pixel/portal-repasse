@@ -45,7 +45,7 @@ export function nomeDaImobiliaria(p: DadosDaPasta): string {
 /** {imobiliaria}, {imobiliária} e {corretor} saem sempre com o nome de quem atende a pasta. */
 export const CHAVE_IMOBILIARIA = /\{\s*(?:imobili[aá]ria|corretor)\s*\}/giu;
 
-/** Para textos já prontos (mensagem salva ou escrita pela IA) que ainda tragam a chave crua. */
+/** Para textos já prontos (mensagem salva ou escrita pela IA): nenhuma chave sai crua na tela. */
 export function preencherPasta(texto: string, p: DadosDaPasta): string {
   const valores: Record<string, string> = {
     cliente: p.cliente?.trim() || "cliente",
@@ -55,7 +55,9 @@ export function preencherPasta(texto: string, p: DadosDaPasta): string {
   return texto
     .normalize("NFC")
     .replace(CHAVE_IMOBILIARIA, () => nomeDaImobiliaria(p))
-    .replace(/\{(cliente|unidade|empreendimento)\}/g, (_, campo: string) => valores[campo]);
+    .replace(/\{\s*(cliente|unidade|empreendimento)\s*\}/giu, (_, campo: string) => valores[campo.toLowerCase()])
+    // Chave que a pasta não sabe preencher sai do texto, junto com o espaço antes dela.
+    .replace(/[ \t]*\{\s*\p{L}[\p{L}\p{N}_]*\s*\}/gu, "");
 }
 
 /** "padrao" em todas as etapas, menos a 3.07, que tem os dois modos. */
