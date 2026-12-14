@@ -14,6 +14,7 @@ import { COLECAO_PASTAS, alertaDeDias, distribuir, estadoDaMensagem, mensagemDaP
 import { DOC_PARAMETROS, lerParametros } from "@/lib/parametros";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
 import { listarRegras } from "@/lib/server/etapas";
+import { carregarDocumentosBasicos } from "@/lib/server/documentosBasicos";
 import { gerarComIA, gerarTextoDoLote, type TextoDaPasta } from "@/lib/server/ia";
 
 /** Chamadas simultâneas à IA. */
@@ -26,6 +27,8 @@ export async function carregarContexto(db: Firestore) {
     listarEmpreendimentos(db),
     db.collection("configuracoes").doc(DOC_PARAMETROS).get(),
     lerFeriados(db).catch(() => FERIADOS_PADRAO),
+    // Deixa em vigor a lista básica que o checklist e a mensagem vão usar.
+    carregarDocumentosBasicos(db),
   ]);
   return { regras, empreendimentos, parametros: lerParametros(parametros.data()), feriados };
 }

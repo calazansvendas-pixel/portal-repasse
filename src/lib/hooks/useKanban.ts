@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { sincronizarEtapas, type Regra } from "@/lib/etapas/regras";
 import type { ChecklistDoCard } from "@/lib/kanban/checklist";
+import { definirDocumentosBasicos, type DocumentoBasico } from "@/lib/kanban/documentos";
 import type { Feriado } from "@/lib/kanban/feriados";
 import type { EstadoDoAlerta } from "@/lib/kanban/loteVolume";
 import type { LoteImportacao, PastaComNotas, ResumoExclusao, Selecionada } from "@/lib/kanban/lotes";
@@ -19,6 +20,8 @@ export interface DadosKanban {
   feriados: Feriado[];
   empreendimentos: { nome: string; praca: string }[];
   iaDisponivel: boolean;
+  /** A lista básica em vigor. */
+  documentosBasicos: DocumentoBasico[];
   /** Espera e mensagem dos cards resumo de lote, pelo id do card de regra. */
   estadosLote: Record<string, EstadoDoAlerta>;
 }
@@ -110,6 +113,7 @@ export function useKanban() {
       if (meu !== pedido.current) return;
       lidoEm.current = Date.now();
       sincronizarEtapas(json.regras, json.pastas.map((p) => p.etapa));
+      definirDocumentosBasicos(json.documentosBasicos);
       setDados(json);
       setErro(null);
       jaCarregou.current = true;

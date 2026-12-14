@@ -1,7 +1,7 @@
 // O que a observação atual da pasta pede, em frases curtas, para a mensagem padrão. O texto do CRM
 // mistura pedidos com registro interno: só entra o que é claramente pedido ou problema.
 // Módulo puro: usado pela tela, pelo servidor e pelos testes.
-import { DOCUMENTOS_BASICOS, arrumar, chave } from "@/lib/kanban/documentos";
+import { arrumar, chave, documentosBasicos } from "@/lib/kanban/documentos";
 import { normalize, semDadosPessoais } from "@/lib/utils/texto";
 
 const PEDIDO = /\b(apresentar|apresnetar|anexar|enviar|reenviar|falta|faltam|faltou|regularizar|providenciar|solicitar que)\b/;
@@ -39,8 +39,10 @@ const CITADO_COMO: Record<string, RegExp> = {
 
 /** A frase fala deste item do checklist? */
 export function cita(frase: string, item: string): boolean {
-  const basico = DOCUMENTOS_BASICOS.find((d) => d.texto === item);
-  if (basico) return CITADO_COMO[basico.id].test(normalize(frase));
+  const basico = documentosBasicos().find((d) => d.texto === item);
+  const apelidos = basico && CITADO_COMO[basico.id];
+  // Item reescrito para outro documento deixa de valer pelos apelidos do original.
+  if (apelidos?.test(normalize(item))) return apelidos.test(normalize(frase));
   return ` ${chave(frase)} `.includes(` ${chave(item)} `);
 }
 

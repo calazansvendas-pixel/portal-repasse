@@ -7,6 +7,7 @@ import { enxergaTodos } from "@/lib/auth/acoesUsuario";
 import { CARGOS, cargosAcumulados, ehDonoOuAdministrador, statusDoPerfil, temPermissao, type StatusConta } from "@/lib/auth/cargos";
 import { ParametrosComerciais } from "@/components/admin/ParametrosComerciais";
 import { Feriados } from "@/components/admin/Feriados";
+import { DocumentosBasicos } from "@/components/admin/DocumentosBasicos";
 import { CatalogoEmpreendimentos } from "@/components/admin/CatalogoEmpreendimentos";
 import { temMenu } from "@/lib/auth/menus";
 import { Topbar } from "@/components/layout/Topbar";
@@ -173,6 +174,8 @@ export default function PainelAdministradorPage() {
           <Feriados />
         </Secao>
       )}
+
+      {ehDonoOuAdministrador(profile) && <DocumentosBasicos />}
 
       {editando && (
         <ModalEditarUsuario key={editando.uid} usuario={editando} todos={usuarios} eu={profile} admin={admin} onFechar={() => setEditandoId(null)} />

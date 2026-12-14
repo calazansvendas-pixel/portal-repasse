@@ -3,6 +3,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
 import { FERIADOS_PADRAO } from "@/lib/kanban/feriados";
 import { lerFeriados } from "@/lib/server/feriados";
+import { carregarDocumentosBasicos } from "@/lib/server/documentosBasicos";
 import { listarRegras } from "@/lib/server/etapas";
 import { dispararPorDias } from "@/lib/server/gatilhoDias";
 import { encerrarLotesDentroDoLimite, lerEstados } from "@/lib/server/lotesVolume";
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest) {
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     const db = getAdminDb();
-    const [pastas, regras, empreendimentos, feriados] = await Promise.all([
+    const [pastas, regras, empreendimentos, feriados, documentosBasicos] = await Promise.all([
       listarPastas(db),
       listarRegras(db),
       listarEmpreendimentos(db),
@@ -31,6 +32,7 @@ export async function GET(req: NextRequest) {
         console.error("[kanban/GET] feriados:", e);
         return FERIADOS_PADRAO;
       }),
+      carregarDocumentosBasicos(db),
     ]);
     // O estado dos cards de lote não pode impedir a fila de abrir.
     const estadosLote = await lerEstados(db)
@@ -54,6 +56,7 @@ export async function GET(req: NextRequest) {
       pastas: atuais,
       regras,
       feriados,
+      documentosBasicos,
       empreendimentos: empreendimentos.map((e) => ({ nome: e.nome, praca: e.praca })),
       iaDisponivel: iaConfigurada(),
     });

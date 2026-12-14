@@ -1,4 +1,4 @@
-// Checklist de documentos do card: a lista básica da equipe e o que a observação da pasta pede a mais.
+// Checklist de documentos do card: a lista básica (editada no Painel do Administrador) e o que a observação da pasta pede a mais.
 // Módulo puro: usado pela tela, pelo servidor e pelos testes.
 import { cadastroAnalisado } from "@/lib/etapas/mensagens";
 import { normalize } from "@/lib/utils/texto";
@@ -29,7 +29,7 @@ export interface ItemEspecifico {
   importId?: string;
 }
 
-/** A "Documentação Básica" que a equipe já usava no sistema anterior. */
+/** A "Documentação Básica" que a equipe já usava no sistema anterior: o padrão da lista editável. */
 export const DOCUMENTOS_BASICOS: Documento[] = [
   { id: "ficha_morar", texto: "Ficha da Morar (não precisa de assinatura)" },
   { id: "autorizacao_pesquisa", texto: "Ficha de Autorização para Pesquisa Cadastral (assinada)" },
@@ -40,6 +40,53 @@ export const DOCUMENTOS_BASICOS: Documento[] = [
   { id: "carteira", texto: "Carteira de Trabalho" },
   { id: "fgts", texto: "Extrato de FGTS" },
 ];
+
+/** Um item da lista básica como fica gravado. */
+export interface DocumentoBasico {
+  id: string;
+  titulo: string;
+  /** Desativado continua na lista, mas não entra em checklist nem mensagem. */
+  ativo: boolean;
+  ordem: number;
+}
+
+export const MAXIMO_DE_BASICOS = 40;
+export const LIMITE_DO_TITULO = 120;
+
+export const listaPadrao = (): DocumentoBasico[] => DOCUMENTOS_BASICOS.map((d, i) => ({ id: d.id, titulo: d.texto, ativo: true, ordem: i + 1 }));
+
+/** A lista recebida, limpa e em ordem. Texto = o que está errado nela. */
+export function lerDocumentosBasicos(bruto: unknown): DocumentoBasico[] | string {
+  if (!Array.isArray(bruto)) return "Lista de documentos inválida.";
+  if (bruto.length > MAXIMO_DE_BASICOS) return `A lista aceita até ${MAXIMO_DE_BASICOS} documentos.`;
+  const itens: (DocumentoBasico & { posicao: number })[] = [];
+  const ids = new Set<string>();
+  const titulos = new Set<string>();
+  for (const [posicao, cru] of bruto.entries()) {
+    const d = (cru ?? {}) as Partial<DocumentoBasico>;
+    const titulo = typeof d.titulo === "string" ? d.titulo.replace(/\s+/g, " ").trim() : "";
+    if (!chave(titulo)) return "Há um documento sem nome.";
+    if (titulo.length > LIMITE_DO_TITULO) return `O nome de um documento passa de ${LIMITE_DO_TITULO} caracteres.`;
+    if (typeof d.id !== "string" || !/^[a-z0-9_-]{1,60}$/.test(d.id) || ids.has(d.id)) return "A lista tem um item inválido ou repetido.";
+    if (titulos.has(chave(titulo))) return `"${titulo}" está repetido na lista.`;
+    ids.add(d.id);
+    titulos.add(chave(titulo));
+    itens.push({ id: d.id, titulo, ativo: d.ativo !== false, ordem: typeof d.ordem === "number" ? d.ordem : posicao + 1, posicao });
+  }
+  return itens.sort((a, b) => a.ordem - b.ordem || a.posicao - b.posicao).map(({ posicao: _, ...d }, i) => ({ ...d, ordem: i + 1 }));
+}
+
+// A lista em vigor. Como o catálogo de etapas: o servidor e a tela a carregam do banco antes de usar.
+let emVigor = listaPadrao();
+
+/** Lista ausente ou inválida volta ao padrão. */
+export function definirDocumentosBasicos(bruto: unknown): void {
+  const lida = lerDocumentosBasicos(bruto);
+  emVigor = typeof lida === "string" ? listaPadrao() : lida;
+}
+
+/** Os itens ativos, na ordem configurada. */
+export const documentosBasicos = (): Documento[] => emVigor.filter((d) => d.ativo).map((d) => ({ id: d.id, texto: d.titulo }));
 
 /** Etapas de análise e conferência documental, onde a lista básica aparece. */
 export const ETAPAS_COM_DOCUMENTOS = ["0.01", "0.04", "0.07", "0.80", "0.99", "1.17", "3.10", "3.11", "5.04"];
@@ -58,12 +105,13 @@ const LIGACOES = new Set("de do da dos das o a os as um uma com em".split(" "));
 // Citando outra pessoa, o documento é outro, mesmo com o mesmo nome do básico.
 const DE_TERCEIRO = /fiador|conjuge|segundo|2o|2 proponente|dependente|companheir|filh|esposa|marido|\bpai\b|\bmae\b|vendedor/;
 // O que já está na lista básica (quando é do próprio cliente).
-const NO_BASICO = [
-  /^comprovantes? (de )?(residencia|endereco)/,
-  /^comprovantes? (de )?renda/,
-  /^(holerites?|contracheques?)/,
-  /^extratos? (de |do )?fgts/,
-  /^certid(ao|oes) (de )?(estado civil|casamento|nascimento)(?!.*(averba|obito|negativa))/,
+// Cada um só vale enquanto o item correspondente estiver ativo na lista.
+const NO_BASICO: [RegExp, string][] = [
+  [/^comprovantes? (de )?(residencia|endereco)/, "residencia"],
+  [/^comprovantes? (de )?renda/, "renda"],
+  [/^(holerites?|contracheques?)/, "renda"],
+  [/^extratos? (de |do )?fgts/, "fgts"],
+  [/^certid(ao|oes) (de )?(estado civil|casamento|nascimento)(?!.*(averba|obito|negativa))/, "estado_civil"],
 ];
 
 /** Comparação sem acento, plural das cabeças nem palavras de ligação. */
@@ -101,6 +149,9 @@ function limparNome(nome: string): string {
 /** Nomes de documentos citados nos textos (observações e motivos), sem repetir e sem os básicos. */
 export function documentosDaObservacao(textos: string[], semBasicos = true): string[] {
   const achados: { chave: string; texto: string }[] = [];
+  const basicos = documentosBasicos();
+  const jaNaLista = (simples: string, comparar: string) =>
+    basicos.some((b) => chave(b.texto) === comparar) || NO_BASICO.some(([r, id]) => r.test(simples) && basicos.some((b) => b.id === id));
   for (const texto of textos) {
     // "e", "ou" e a pontuação separam um documento do outro.
     for (const trecho of arrumar(texto).split(/[,.;:()[\]\n\r·|!?•*]+|\s[-–—+]\s|\s(?:e|E|ou|OU)\s|\s?\+\s?/)) {
@@ -123,7 +174,7 @@ export function documentosDaObservacao(textos: string[], semBasicos = true): str
       const comparar = chave(nome);
       const simples = normalize(nome);
       if (/^cartas?\b/.test(simples) && !CARTA.test(simples)) continue;
-      if (semBasicos && !DE_TERCEIRO.test(simples) && NO_BASICO.some((r) => r.test(simples))) continue;
+      if (semBasicos && !DE_TERCEIRO.test(simples) && jaNaLista(simples, comparar)) continue;
       // Se um nome está contido no outro, fica o mais completo.
       const igual = achados.findIndex((a) => ` ${a.chave} `.includes(` ${comparar} `) || ` ${comparar} `.includes(` ${a.chave} `));
       if (igual < 0) achados.push({ chave: comparar, texto: emMaiuscula(nome) });
@@ -167,7 +218,7 @@ export function documentosDaPasta(p: PastaComTextos): Documento[] {
   // Depois da análise do correspondente, a lista básica sai do checklist e só a observação cobra.
   const analisado = cadastroAnalisado(p.etapa);
   const comBasicos = !analisado && ETAPAS_COM_DOCUMENTOS.includes(p.etapa);
-  const basicos = comBasicos ? DOCUMENTOS_BASICOS : [];
+  const basicos = comBasicos ? documentosBasicos() : [];
   const antigos = p.historicoImportacoes.map((h) => h.observacao);
   const atuais = [p.motivo ?? "", p.observacao];
   // Sem a lista básica, um básico pedido agora precisa aparecer; o do histórico, não.

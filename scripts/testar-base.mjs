@@ -1629,5 +1629,49 @@ conferir("resumo do WhatsApp usa negrito e o completo traz as fichas", textoWhat
   conferir("excluir o lote não apaga card com mensagem enviada", so.docs.get(`pastas_operacionais/${id}`)?.mensagensEnviadas.length === 1);
 }
 
+{
+  const { definirDocumentosBasicos, lerDocumentosBasicos, listaPadrao, documentosDaPasta, DOCUMENTOS_BASICOS } = lib("kanban/documentos");
+  const { carregarDocumentosBasicos, iniciarDocumentosBasicos, salvarDocumentosBasicos } = lib("server/documentosBasicos");
+  const { mensagemDaPasta } = lib("kanban/pastas");
+  const { marcarDocumento } = lib("server/pastas");
+  const { regraPadrao } = lib("etapas/regras");
+  const admin = { uid: "a1", nome: "Administradora" };
+  const db = bancoDaFila();
+  const gravado = () => db.docs.get("configuracoes/documentosBasicos");
+  const pasta = { id: "d", etapa: "0.01", cliente: "Ana", empreendimento: "", unidade: "", corretor: "CASA NOVA", observacao: "Falta comprovante de renda", motivo: "", praca: "", financiamento: "", renda: null, avaliacao: null, historicoImportacoes: [], etapaDesde: "2026-12-01T12:00:00.000Z" };
+
+  conferir("sem nada gravado vale o padrão, e a leitura não grava", (await carregarDocumentosBasicos(db)).length === DOCUMENTOS_BASICOS.length && !gravado());
+  await iniciarDocumentosBasicos(db);
+  conferir("a primeira abertura do Painel grava o padrão", gravado().itens.map((d) => d.titulo).join() === DOCUMENTOS_BASICOS.map((d) => d.texto).join() && gravado().itens.every((d, i) => d.ativo && d.ordem === i + 1));
+
+  const custom = lerDocumentosBasicos([
+    { id: "basico_novo", titulo: "  Comprovante de   estado   imigratório ", ativo: true, ordem: 2 },
+    { id: "ficha_morar", titulo: "Ficha Morar revisada", ativo: true, ordem: 1 },
+    { id: "renda", titulo: "Comprovante de Renda", ativo: false, ordem: 3 },
+  ]);
+  await salvarDocumentosBasicos(db, custom, admin);
+  definirDocumentosBasicos(null);
+  await carregarDocumentosBasicos(db);
+  const docs = documentosDaPasta(pasta);
+  conferir("o checklist usa os ativos do banco, em ordem", docs.slice(0, 2).map((d) => d.texto).join("|") === "Ficha Morar revisada|Comprovante de estado imigratório");
+  conferir("básico desativado sai da lista, mas o pedido na observação aparece", !docs.some((d) => d.id === "renda") && docs.some((d) => d.daObservacao && /renda/i.test(d.texto)));
+  const texto = mensagemDaPasta({ ...regraPadrao("0.01"), mensagens: { padrao: "Olá! {imobiliaria}, sobre {cliente}." } }, { ...pasta, observacao: "" });
+  conferir("a mensagem cobra a lista configurada, com a imobiliária no lugar da chave", texto.startsWith("Olá! Casa Nova, sobre Ana.") && texto.includes("• Ficha Morar revisada") && texto.includes("• Comprovante de estado imigratório") && !texto.includes("Carteira de Trabalho") && !/[{}]/.test(texto));
+  conferir("0.99 usa a lista e a partir da 2.00 ela sai", documentosDaPasta({ ...pasta, etapa: "0.99", observacao: "" }).length === 2 && documentosDaPasta({ ...pasta, etapa: "2.00", observacao: "" }).length === 0);
+  db.docs.set("pastas_operacionais/d", pasta);
+  definirDocumentosBasicos(null);
+  conferir("o servidor aceita a baixa de um item novo", await marcarDocumento(db, "d", "basico_novo", true, admin));
+  const historico = [...db.docs].filter(([c]) => c.startsWith("configuracoes/documentosBasicos/historico/"));
+  conferir("salvar guarda a lista anterior e quem mudou", historico.length === 1 && historico[0][1].porNome === "Administradora" && historico[0][1].anterior.length === DOCUMENTOS_BASICOS.length);
+  await iniciarDocumentosBasicos(db);
+  conferir("abrir o Painel de novo não sobrescreve a lista salva", gravado().itens.length === 3);
+  conferir(
+    "lista com nome vazio, repetido ou id inválido é recusada",
+    [[{ id: "a", titulo: " " }], [{ id: "a", titulo: "RG" }, { id: "b", titulo: "rg" }], [{ id: "obs:x", titulo: "X" }], "x"].every((l) => typeof lerDocumentosBasicos(l) === "string")
+  );
+  conferir("restaurar volta aos itens originais", listaPadrao().length === DOCUMENTOS_BASICOS.length);
+  definirDocumentosBasicos(null);
+}
+
 console.log(falhas ? `${falhas} FALHA(S) de ${total}` : `TUDO OK (${total} verificações)`);
 process.exit(falhas ? 1 : 0);

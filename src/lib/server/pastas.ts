@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { etapaDoCatalogo, registrarEtapas, type EtapaExtra } from "@/lib/etapas/catalogo";
 import { COLECAO_REGRAS, ORIGEM_SUGERIDA, regraPadrao, responsavelDaEtapa } from "@/lib/etapas/regras";
+import { carregarDocumentosBasicos } from "@/lib/server/documentosBasicos";
 import { listarRegras } from "@/lib/server/etapas";
 import { COLECAO_PASTAS, chaveChecklist, chavePasta, type Importacao, type PastaOperacional } from "@/lib/kanban/pastas";
 import { chave, documentosDaPasta, idDoExtra, type ItemEspecifico } from "@/lib/kanban/documentos";
@@ -359,6 +360,7 @@ async function gravarRegrasSugeridas(db: Firestore, codigos: string[], autor: Au
 
 /** Baixa (ou desfaz) um documento. false = a pasta ou o item não existe. */
 export async function marcarDocumento(db: Firestore, id: string, documento: string, marcado: boolean, autor: Autor): Promise<boolean> {
+  await carregarDocumentosBasicos(db);
   const ref = db.collection(COLECAO_PASTAS).doc(id);
   const feito = await db.runTransaction(async (t) => {
     const snap = await t.get(ref);
@@ -386,6 +388,7 @@ export async function adicionarItem(
   autor: Autor,
   agora = new Date().toISOString()
 ): Promise<"ok" | "nao_existe" | "repetido"> {
+  await carregarDocumentosBasicos(db);
   const ref = db.collection(COLECAO_PASTAS).doc(id);
   const feito = await db.runTransaction(async (t) => {
     const snap = await t.get(ref);
