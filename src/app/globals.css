@@ -151,3 +151,40 @@
     }
   }
 }
+
+/* Impressão do Playbook da Equipe: só o relatório, sem a tela nem a moldura do modal. */
+@media print {
+  @page {
+    margin: 14mm 12mm;
+    @bottom-right {
+      content: "Página " counter(page) " de " counter(pages);
+      font-size: 8pt;
+      color: #626a65;
+    }
+  }
+  body:has(.playbook) {
+    overflow: visible !important;
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  body:has(.playbook) > *:not(:has(.playbook)) {
+    display: none !important;
+  }
+  [role="presentation"]:has(.playbook),
+  [role="dialog"]:has(.playbook),
+  [role="dialog"] > div:has(> .playbook) {
+    position: static !important;
+    display: block !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+  }
+  [role="dialog"]:has(.playbook) > h2 {
+    display: none;
+  }
+}

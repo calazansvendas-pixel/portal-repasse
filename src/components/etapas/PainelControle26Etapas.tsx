@@ -1,15 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Search } from "lucide-react";
+import { FileText, Plus, Search } from "lucide-react";
 import { Botao, Rotulo } from "@/components/admin/ui";
 import { CartaoRegraEtapa } from "@/components/etapas/CartaoRegraEtapa";
+import { ModalPlaybookEtapas } from "@/components/etapas/ModalPlaybookEtapas";
 import { ETAPAS_26, etapaDoCatalogo, rotuloDaEtapa } from "@/lib/etapas/catalogo";
+import { montarPlaybook, type Playbook } from "@/lib/etapas/playbook";
 import { chaveNome, montarPainel, novoCard, slaDaRegra, type DadosRegra, type Regra } from "@/lib/etapas/regras";
 import { useEmpreendimentos } from "@/lib/hooks/useEmpreendimentos";
 import { useRegrasEtapas } from "@/lib/hooks/useRegrasEtapas";
 import { normalize } from "@/lib/utils/texto";
 import { cn } from "@/lib/utils/cn";
+import { formatDateTimeBR } from "@/lib/utils/dates";
+import { avisar } from "@/lib/store/avisos";
 
 const FILTROS_DE_CARGO = [
   { id: "", nome: "Todos os Cargos" },
@@ -50,6 +54,8 @@ export function PainelControle26Etapas() {
       if (!proximo.delete(id)) proximo.add(id);
       return proximo;
     });
+  const [playbook, setPlaybook] = useState<Playbook | null>(null);
+  const [gerando, setGerando] = useState(false);
   const gravados = montarPainel(regras);
   const cards = montarPainel([...regras, ...novos.filter((n) => !regras.some((r) => r.id === n.id))]);
   // Card ainda não salvo nunca é escondido pelo filtro.
@@ -62,6 +68,15 @@ export function PainelControle26Etapas() {
     setNovos((lista) => [...lista, novo]);
     // Quem acabou de criar vai preencher: já nasce aberto.
     alternar(novo.id);
+  }
+
+  /** Relê o que está salvo agora: outra pessoa pode ter mudado desde que a tela abriu. */
+  async function gerarPlaybook() {
+    setGerando(true);
+    const atuais = await recarregar();
+    setGerando(false);
+    if (!atuais) return avisar("Não foi possível ler as regras agora. Tente novamente.");
+    setPlaybook(montarPlaybook(montarPainel(atuais), colaboradores.map((c) => c.nome), formatDateTimeBR(new Date().toISOString())));
   }
 
   async function salvarCard(dados: DadosRegra, id: string, versaoEsperada: string | null) {
@@ -97,6 +112,9 @@ export function PainelControle26Etapas() {
   return (
     <div className="flex flex-col gap-4">
       <div className="surface-card flex flex-col gap-3 p-4 sm:flex-row sm:items-end sm:justify-end">
+        <Botao tom="editar" className="sm:mr-auto" onClick={gerarPlaybook} disabled={gerando}>
+          <FileText size={14} /> {gerando ? "Gerando…" : "Gerar Playbook da Equipe"}
+        </Botao>
         <label className="block min-w-0 sm:w-[360px]">
           <Rotulo>Etapa do novo card</Rotulo>
           <select className="input-field" value={etapaDoNovo} onChange={(e) => setEtapaDoNovo(e.target.value)}>
@@ -112,6 +130,8 @@ export function PainelControle26Etapas() {
           <Plus size={14} /> Criar novo card
         </Botao>
       </div>
+
+      {playbook && <ModalPlaybookEtapas playbook={playbook} onClose={() => setPlaybook(null)} />}
 
       <div className="surface-card overflow-hidden">
         <div className="card-header flex flex-wrap items-center justify-between gap-2">

@@ -1541,5 +1541,26 @@ const separado = separarPorVolume([pasta(1), pasta(2), feita], [volume], [], {},
 conferir("concluída sai do lote e segue com card", separado.alertas[0].pastas.length === 2 && separado.individuais.map((p) => p.id).join() === "p3");
 }
 
+// Playbook da equipe.
+const { montarPlaybook, textoWhatsApp, textoCompleto } = lib("etapas/playbook");
+const { montarPainel: painelDoPlaybook } = lib("etapas/regras");
+const equipePlaybook = ["Catharina Souza", "Eliane Neves", "Andressa Lima", "Paulo Fianco", "Calazans"];
+const salvasPlaybook = [
+  { ...regraPadrao("0.80"), praca: "Vila Velha", colaboradorNome: "Eliane Neves" },
+  { ...regraPadrao("0.80"), id: "0.80__serra", praca: "Serra", colaboradorNome: "Calazans", alertarPorDias: true, diasParaAlerta: 2, responsavelAlertaDiasNome: "Paulo Fianco" },
+  { ...regraPadrao("2.05"), id: "2.05__p", produto: "Vista dos Colibris", colaboradorNome: "Calazans" },
+];
+const play = montarPlaybook(painelDoPlaybook(salvasPlaybook.map((r) => ({ ...r, ultimaAlteracao: { porNome: "x", em: "2026-12-01", resumo: "" } }))), equipePlaybook, "14/12/2026 às 10:00");
+const trecho = (c) => play.etapas.find((e) => e.codigo === c).narrativa.join("\n");
+conferir("playbook percorre as etapas em ordem, da 0.01 à 9.09", play.etapas[0].codigo === "0.01" && play.etapas.at(-1).codigo === "9.09" && play.etapas.length === ETAPAS_26.length);
+conferir("playbook nomeia por praça", trecho("0.01").includes("*Catharina* (Serra, Vitória e Jardim Camburi) e *Eliane* (Vila Velha)"));
+conferir("playbook passa o bastão para quem cuida da próxima", trecho("0.01").includes("*0.99 - Pasta completa*, onde quem assume é *Paulo*") && trecho("0.01").includes("*3.99 - Venda cancelada*, onde quem assume é *Paulo*"));
+conferir("playbook reflete a pessoa e o alerta salvos no card", trecho("0.80").includes("*Calazans* (Serra)") && trecho("0.80").includes("o alerta vai para *Paulo*"));
+conferir("playbook narra pelo card salvo e avisa a praça sem card", trecho("0.80").indexOf("*Calazans* (Serra)") > 0 && trecho("0.80").includes("sem card salvo para a praça") === false);
+conferir("playbook avisa a exceção por produto", trecho("2.05").includes("Exceção para o produto Vista dos Colibris: quem cuida é *Calazans*"));
+const lider = (n) => play.comando.find((c) => c.nome === n);
+conferir("quadro de comando lista etapas e alertas", lider("Andressa").etapas.includes("5.03") && lider("Calazans").etapas.includes("0.80 (Serra)") && lider("Paulo").alertas.join().includes("0.80"));
+conferir("resumo do WhatsApp usa negrito e o completo traz as fichas", textoWhatsApp(play).includes("*0.01 - Inclusão da pasta* (5d)") && textoCompleto(play).includes("Regra do Gestor:") && !textoCompleto(play).includes("*"));
+
 console.log(falhas ? `${falhas} FALHA(S) de ${total}` : `TUDO OK (${total} verificações)`);
 process.exit(falhas ? 1 : 0);
