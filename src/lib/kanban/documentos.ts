@@ -1,5 +1,6 @@
 // Checklist de documentos do card: a lista básica da equipe e o que a observação da pasta pede a mais.
 // Módulo puro: usado pela tela, pelo servidor e pelos testes.
+import { cadastroAnalisado } from "@/lib/etapas/mensagens";
 import { normalize } from "@/lib/utils/texto";
 
 export interface Documento {
@@ -11,6 +12,8 @@ export interface Documento {
   manual?: boolean;
   /** Está em `documentosEspecificos`: pode ser retirado. */
   removivel?: boolean;
+  /** Básico baixado pela fase da pasta (`>= 2.00`), sem precisar de marcação. */
+  baixadoAuto?: boolean;
 }
 
 /** Item gravado em `documentosEspecificos`: vale só para o card. */
@@ -129,13 +132,27 @@ export function documentosDaObservacao(textos: string[], semBasicos = true): str
   return achados.map((a) => a.texto);
 }
 
+// Itens da lista básica que a observação costuma citar só pelo apelido ("falta o RG").
+const APELIDOS: [RegExp, string][] = [
+  [/\b(rg|cnh)\b/, "Documento de Identificação (RG/CNH) atualizado"],
+  [/\b(ctps|carteira (de )?trabalho)\b/, "Carteira de Trabalho atualizada"],
+  [/\bficha (cadastral|da morar|morar)\b/, "Ficha da Morar atualizada"],
+  [/\bautorizacao (de |para )?pesquisa\b/, "Ficha de Autorização para Pesquisa Cadastral atualizada"],
+];
+const PEDE = /\b(pendencia|pendente|falta|faltam|faltando|apresentar|anexar|enviar|reenviar|atualizar|regularizar|providenciar)\b/;
+
+function citadosPeloApelido(textos: string[]): string[] {
+  const trechos = textos.flatMap((t) => normalize(t).split(/[.;\n\r]+/)).filter((t) => PEDE.test(t));
+  return APELIDOS.filter(([r]) => trechos.some((t) => r.test(t))).map(([, nome]) => nome);
+}
+
 export const idDoExtra = (texto: string) => `obs:${chave(texto)}`;
 
 interface PastaComTextos {
   etapa: string;
   observacao: string;
   motivo?: string;
-  historicoImportacoes: { observacao: string }[];
+  historicoImportacoes: { etapa?: string; observacao: string }[];
   /** Apontados pela IA. */
   documentosExtras?: string[];
   documentosEspecificos?: ItemEspecifico[];
@@ -146,14 +163,16 @@ interface PastaComTextos {
  * quando a planilha seguinte traz outro texto.
  */
 export function documentosDaPasta(p: PastaComTextos): Documento[] {
-  const comBasicos = ETAPAS_COM_DOCUMENTOS.includes(p.etapa);
-  const basicos = comBasicos ? DOCUMENTOS_BASICOS : [];
+  // Depois da análise do correspondente, a lista básica aparece toda baixada e só a observação cobra.
+  const analisado = cadastroAnalisado(p.etapa);
+  const comBasicos = !analisado && ETAPAS_COM_DOCUMENTOS.includes(p.etapa);
+  const basicos = analisado ? DOCUMENTOS_BASICOS.map((d) => ({ ...d, baixadoAuto: true })) : comBasicos ? DOCUMENTOS_BASICOS : [];
   const antigos = p.historicoImportacoes.map((h) => h.observacao);
   const atuais = [p.motivo ?? "", p.observacao];
-  // Sem a lista básica na etapa, um básico pedido agora precisa aparecer; o do histórico, não.
+  // Sem a lista básica em aberto, um básico pedido agora precisa aparecer; o do histórico, não.
   const lidos = comBasicos
     ? documentosDaObservacao([...antigos, ...atuais])
-    : [...documentosDaObservacao(antigos), ...documentosDaObservacao(atuais, false)];
+    : [...documentosDaObservacao(antigos), ...documentosDaObservacao(atuais, false), ...(analisado ? citadosPeloApelido(atuais) : [])];
   const extras = new Map<string, Documento>();
   for (const texto of [...lidos, ...(p.documentosExtras ?? [])]) {
     const id = idDoExtra(texto);

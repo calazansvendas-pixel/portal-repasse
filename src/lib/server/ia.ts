@@ -4,9 +4,11 @@ import { etapaDoCatalogo, rotuloDaEtapa } from "@/lib/etapas/catalogo";
 import type { Regra } from "@/lib/etapas/regras";
 import type { AlertaDeLote } from "@/lib/kanban/loteVolume";
 import { diasUteisEntre } from "@/lib/kanban/diasUteis";
-import { cabeRessalva, orientacaoProibida, primeiroNome, prometeVirada, retornoEspecifico, situacaoDaEntrada, variante } from "@/lib/kanban/iaCard";
+import { orientacaoProibida, primeiroNome, prometeVirada, retornoEspecifico, situacaoDaEntrada, variante } from "@/lib/kanban/iaCard";
 import { checklistDoCard, type ChecklistDoCard } from "@/lib/kanban/checklist";
-import { RESSALVA_LISTA_BASICA, dataHoraCurta, type PastaOperacional } from "@/lib/kanban/pastas";
+import { DOCUMENTOS_BASICOS } from "@/lib/kanban/documentos";
+import { cadastroAnalisado, comRodape, semRodape } from "@/lib/etapas/mensagens";
+import { dataHoraCurta, type PastaOperacional } from "@/lib/kanban/pastas";
 import { aplicarLigacao } from "@/lib/services/taskRouter";
 import { normalize, semDadosPessoais } from "@/lib/utils/texto";
 
@@ -48,7 +50,7 @@ Tom: agradável e claro, porém objetivo e com postura de cobrança: é uma cobr
 REGRA NEGATIVA ABSOLUTA: a mensagem fala só do que FALTA. Nunca mencione o que já consta, foi enviado, anexado, recebido, inserido, preenchido ou alterado. São proibidas frases como "onde já consta...", "vimos que você anexou...", "recebemos o documento...", "considerando a alteração de dados cadastrais" e qualquer outra equivalente. Observação, motivo, anotação ou histórico que só registra algo já feito (ex.: "Incluso anexo: FICHACADASTRAL.pdf", "dados cadastrais alterados") é informação interna: serve apenas para você não cobrar o que já está lá, e não aparece na mensagem de forma nenhuma.
 
 A mensagem tem três partes:
-- "abertura": cordial, curta e direta, no máximo duas frases, situando o processo. Se há o que providenciar e "situacaoDaEntrada.tipo" é "entrada_nova", siga este modelo, com as suas palavras: "Olá! Identificamos o cadastro de [cliente] no Portal de Repasse e iniciamos a conferência dos documentos básicos." Não anuncie a lista (nada de "segue a lista" ou "ainda faltam"): o sistema escreve essa transição. Não fale em "lista básica" nem em documentos complementares: quando cabe, o sistema acrescenta essa ressalva. Se há o que providenciar e não é entrada nova, vá direto ao motivo atual (o que precisa ser ajustado agora). Se não há, diga em que pé está a etapa (siga "regraDaEtapa" e "mensagemBase"). De "observacaoDaPlanilha", "motivoDaPlanilha" e "anotacoesInternas", traga só o que ainda está por fazer: pendência, problema a corrigir, prazo, data ou combinado (ex.: o cliente só consegue enviar na sexta). Nunca narre o histórico.
+- "abertura": cordial, curta e direta, no máximo duas frases, situando o processo. Se há o que providenciar e "situacaoDaEntrada.tipo" é "entrada_nova", siga este modelo, com as suas palavras: "Olá! Identificamos o cadastro de [cliente] no Portal de Repasse e iniciamos a conferência dos documentos básicos." Não anuncie a lista (nada de "segue a lista" ou "ainda faltam"): o sistema escreve essa transição. Não fale em "lista básica", documentos complementares nem novas pendências: o sistema escreve o rodapé. Se há o que providenciar e não é entrada nova, vá direto ao motivo atual (o que precisa ser ajustado agora). Se não há, diga em que pé está a etapa (siga "regraDaEtapa" e "mensagemBase"). De "observacaoDaPlanilha", "motivoDaPlanilha" e "anotacoesInternas", traga só o que ainda está por fazer: pendência, problema a corrigir, prazo, data ou combinado (ex.: o cliente só consegue enviar na sexta). Nunca narre o histórico.
   Na etapa 0.01, só quando é entrada nova, é a conferência inicial do cadastro e dos documentos básicos para a entrada da pasta: diga isso na abertura. Se a identificação estiver pendente, o tópico dela pede um documento de identificação válido com foto, de preferência RG ou CNH.
 - "topicos": só o que falta (curtos), um tópico curto por item. Quando "soOMotivoAtual" é false, inclua TODOS os itens de "documentos.pendentes", cada um com o seu "id". Quando é true, inclua SÓ o que a observação, o motivo ou as anotações atuais pedem (com o "id", se for item da lista); os demais pendentes ficam de fora. Dos "passos.pendentes", inclua só o que depende do corretor, reescrito como pedido a ele (também com o "id"); tarefas internas da equipe (conferir, registrar, acompanhar, encerrar) ficam de fora. Se a observação ou anotação detalha um item da lista (ex.: renda comprovada por extrato bancário), escreva o detalhe no texto desse item, sem criar outro; só uma pendência realmente nova entra sem "id". Na etapa 3.07, nunca diga só que há "um ajuste necessário": diga qual é, conforme a observação. "Virar a pasta" nunca é tópico: isso é o fechamento. Se não falta nada do corretor, devolva [].
 - "fechamento": se há o que o corretor enviar ou regularizar, peça com firmeza e educação que anexe os itens no Portal de Repasse e vire a pasta para "proximaEtapa" (é ele quem vira). Quando "soOMotivoAtual" é true (a pasta é um retorno), feche só pedindo o envio do ajuste e a virada no Portal. Se não há, diga o próximo passo conforme a regra da etapa. Sem "proximaEtapa", não fale em virar a pasta. O fechamento sempre diz qual é a ação; nunca "consegue fazer isso?".
@@ -103,8 +105,8 @@ const semOQueJaConsta = (texto: string) =>
 // A transição para a lista é escrita aqui: se a IA também anunciar, a frase dela sai.
 const ANUNCIO_DA_LISTA = /\bsegue(m)? (a lista|os itens|o item|abaixo|o que)|\bainda falta(m)?\b|\bitens pendentes\b|\bdocumentos pendentes\b/;
 
-// A ressalva também é escrita aqui, e só quando cabe.
-const RESSALVA_DA_IA = /\blista basica\b|\bdocumentos complementares\b|\bcadastro inicial\b/;
+// O rodapé também é escrito pelo sistema (ver `comRodape`).
+const RESSALVA_DA_IA = /\blista basica\b|\bdocumentos complementares\b|\bcadastro inicial\b|\bnovas pendencias\b/;
 
 const semFrases = (texto: string, proibida: RegExp) =>
   texto
@@ -121,8 +123,7 @@ function montar(
   cliente: string,
   anexados: Set<string>,
   entradaNova: boolean,
-  soOMotivoAtual: boolean,
-  comRessalva: boolean
+  soOMotivoAtual: boolean
 ): string {
   const parte = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const topicos = (Array.isArray(saida.topicos) ? saida.topicos : [])
@@ -150,7 +151,7 @@ function montar(
     : lista.length === 1
       ? "Vimos que ainda falta um documento para avançarmos. Segue o item pendente:"
       : "Vimos que ainda faltam alguns documentos para avançarmos. Segue a lista dos itens pendentes:";
-  return [abertura, `${transicao}\n${lista.map((t) => `• ${t}`).join("\n")}`, documental && comRessalva ? RESSALVA_LISTA_BASICA : "", fechamento].filter(Boolean).join("\n\n");
+  return [abertura, `${transicao}\n${lista.map((t) => `• ${t}`).join("\n")}`, fechamento].join("\n\n");
 }
 
 /** O parágrafo da IA; fórmula pronta ou virada indevida é descartado, e a tela usa o texto local. */
@@ -200,6 +201,9 @@ export async function gerarComIA(
   const soOMotivoAtual = retornoEspecifico(pasta);
   const registros = [pasta.observacao, pasta.motivo, ...pasta.historicoImportacoes.map((h) => h.observacao), ...(pasta.notasOperacionais ?? []).map((n) => n.texto)];
   const arquivos = [...new Set(registros.flatMap((t) => (t ?? "").match(/[^\s:;,()]+\.(?:pdf|jpe?g|png|docx?)\b/gi) ?? []))];
+  // Na 2.00 em diante os básicos vêm baixados pela fase: não são conferência feita pela equipe.
+  const analisado = cadastroAnalisado(pasta.etapa);
+  const conferidosPelaEquipe = checklist.documentos.concluidos.filter((t) => !analisado || !DOCUMENTOS_BASICOS.some((d) => d.texto === t));
   // Vai só o necessário para a mensagem: nada de renda, CPF ou telefone.
   const dados = {
     cliente: pasta.cliente,
@@ -220,10 +224,12 @@ export async function gerarComIA(
     passos: { pendentes: numerar("P", checklist.passos.pendentes), concluidos: checklist.passos.concluidos },
     situacaoDosDocumentos: documentosPendentes.length
       ? "Há documentos pendentes."
-      : checklist.documentos.concluidos.length
+      : conferidosPelaEquipe.length
         ? "Todos conferidos: não peça documentos que já estão em concluidos; diga que a conferência dos documentos está ok e oriente o próximo passo."
-        : "Esta etapa não tem lista de documentos.",
-    documentosConferidos: !documentosPendentes.length && checklist.documentos.concluidos.length > 0,
+        : analisado
+          ? "O cadastro básico já foi analisado e a observação não aponta documento pendente: não peça documentos e siga a regra da etapa."
+          : "Esta etapa não tem lista de documentos.",
+    documentosConferidos: !documentosPendentes.length && conferidosPelaEquipe.length > 0,
     observacaoDaPlanilha: livre(pasta.observacao),
     motivoDaPlanilha: livre(pasta.motivo),
     anotacoesInternas: (pasta.notasOperacionais ?? []).slice(-30).map((n) => ({ quando: dataHoraCurta(n.criadoEm), etapa: n.etapaCodigo, texto: livre(n.texto) })),
@@ -232,7 +238,7 @@ export async function gerarComIA(
     // Só quando o alerta de dias parados disparou: a cobrança é por agilidade.
     tempoParado: contexto.tempoParado ?? null,
     historico: pasta.historicoImportacoes.slice(-40).map((h) => ({ quando: dataHoraCurta(h.dataHora), etapa: rotuloDaEtapa(h.etapa), observacao: livre(h.observacao) })),
-    mensagemBase: livre(contexto.mensagemBase ?? reserva.mensagem),
+    mensagemBase: livre(semRodape(contexto.mensagemBase ?? reserva.mensagem)),
   };
   try {
     const saida = await chamarGemini(chave, contexto.somenteAcao ? INSTRUCAO + SO_PREPARO : INSTRUCAO, dados);
@@ -248,7 +254,7 @@ export async function gerarComIA(
     const anexados = documentosPendentes.filter((d) => marcados.includes(d.id) || (fichaAnexada && d.nome.startsWith("Ficha da Morar")));
     const mensagem = contexto.somenteAcao
       ? ""
-      : aplicarLigacao(montar(saida, documentosPendentes, documentos, pasta.cliente, new Set(anexados.map((d) => d.id)), situacao.tipo === "entrada_nova", soOMotivoAtual, cabeRessalva(pasta)), falouPorTelefone);
+      : comRodape(aplicarLigacao(montar(saida, documentosPendentes, documentos, pasta.cliente, new Set(anexados.map((d) => d.id)), situacao.tipo === "entrada_nova", soOMotivoAtual), falouPorTelefone), pasta.etapa);
     const resumo = listaDeTextos(saida.resumo, 30, 400);
     const texto = paragrafo(saida.orientacao);
     const orientacao = texto ? [texto] : [];

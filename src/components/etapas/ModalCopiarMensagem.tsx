@@ -6,6 +6,7 @@ import { Botao, Rotulo } from "@/components/admin/ui";
 import { AvisoParametros } from "@/components/ui/AvisoParametros";
 import { Modal } from "@/components/ui/Modal";
 import { useParametros } from "@/lib/hooks/useParametros";
+import { comRodape } from "@/lib/etapas/mensagens";
 import { montarMensagem } from "@/lib/services/taskRouter";
 import { avisar } from "@/lib/store/avisos";
 
@@ -37,7 +38,7 @@ export function ModalCopiarMensagem({ codigo, modelo, produtoInicial, produtos, 
   // Só pede o que esta mensagem usa.
   const campos = CAMPOS.filter((c) => modelo.includes(`{${"marcador" in c ? c.marcador : c.id}}`));
   const faltando = campos.some((c) => c.obrigatorio && !valores[c.id].trim());
-  const mensagem = montarMensagem({ mensagens: { padrao: modelo } }, { etapa: codigo, ...valores }, { falouPorTelefone, parametros });
+  const mensagem = comRodape(montarMensagem({ mensagens: { padrao: modelo } }, { etapa: codigo, ...valores }, { falouPorTelefone, parametros }), codigo);
 
   async function copiar() {
     if (!pronto) return;

@@ -1,11 +1,10 @@
 // Quando vale gastar uma chamada de IA num card, e quando o que ela escreveu continua valendo.
 // Módulo puro: usado pela tela, pelo servidor e pelos testes.
-import { modosDaEtapa } from "@/lib/etapas/mensagens";
+import { ETAPAS_ENCERRADAS, modosDaEtapa } from "@/lib/etapas/mensagens";
 import { exigenciasDaObservacao } from "@/lib/kanban/exigencias";
 import { normalize } from "@/lib/utils/texto";
 
-/** Arquivada, cancelada ou concluída: não há ação da equipe nem cobrança. */
-export const ETAPAS_ENCERRADAS = ["0.15", "3.99", "9.09"];
+export { ETAPAS_ENCERRADAS };
 
 /** Depois de tantas falhas, o card só volta à IA numa próxima importação. */
 export const TENTATIVAS_IA = 3;
@@ -146,9 +145,6 @@ export function retornoEspecifico(p: Omit<Parameters<typeof situacaoDaEntrada>[0
   const { tipo } = situacaoDaEntrada(p);
   return (tipo === "retornou" || tipo === "avancou") && !!(p.observacao?.trim() || p.motivo?.trim() || p.notasOperacionais?.some((n) => n.etapaCodigo === p.etapa));
 }
-
-/** "Lista básica para o cadastro inicial" só faz sentido na conferência inicial ou sem retorno específico. */
-export const cabeRessalva = (p: Parameters<typeof retornoEspecifico>[0]) => p.etapa === "0.01" || !retornoEspecifico(p);
 
 export function situacaoDaEntrada(p: {
   etapa: string;

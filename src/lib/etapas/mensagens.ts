@@ -53,6 +53,27 @@ const TEXTOS: Record<string, string> = {
   "9.09": `Olá! A pasta d${SOBRE} foi concluída, sem pendências. Obrigado pela parceria!`,
 };
 
+/** Arquivada, cancelada ou concluída: não há ação da equipe nem cobrança. */
+export const ETAPAS_ENCERRADAS = ["0.15", "3.99", "9.09"];
+
+/** A partir da 2.00 o correspondente bancário já analisou o cadastro básico. */
+export const cadastroAnalisado = (etapa: string) => Number(etapa) >= 2;
+
+export const RODAPE_CADASTRO_INICIAL =
+  "*Importante: esta é a lista básica para o cadastro inicial, então outros documentos complementares poderão ser solicitados ao longo da análise.";
+export const RODAPE_ANDAMENTO = "*Importante: novas pendências poderão ser identificadas no decorrer do processo.";
+
+const RODAPES = /\n*\*?Importante: (?:esta é a lista básica|novas pendências poderão)[^\n]*/g;
+
+export const semRodape = (mensagem: string) => mensagem.replace(RODAPES, "").trim();
+
+/** O asterisco do fim da mensagem ao corretor, conforme a fase. Etapa encerrada não leva. */
+export function comRodape(mensagem: string, etapa: string): string {
+  const corpo = semRodape(mensagem);
+  if (!corpo || ETAPAS_ENCERRADAS.includes(etapa)) return corpo;
+  return `${corpo}\n\n${cadastroAnalisado(etapa) ? RODAPE_ANDAMENTO : RODAPE_CADASTRO_INICIAL}`;
+}
+
 /** No lugar da sugestão que pede documentos, quando todos os do checklist já estão marcados. */
 export const MENSAGENS_CONFERIDAS: Record<string, string> = Object.fromEntries(
   ["0.01", "0.07", "1.17", "5.04"].map((codigo) => [

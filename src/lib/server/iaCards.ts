@@ -1,5 +1,6 @@
 // A IA aplicada ao card: gera, grava no card e processa em lotes o que a importação marcou.
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { comRodape } from "@/lib/etapas/mensagens";
 import { checklistDoCard } from "@/lib/kanban/checklist";
 import { chave, documentosDaPasta, idDoExtra, type ItemEspecifico } from "@/lib/kanban/documentos";
 import { emEspera } from "@/lib/kanban/espera";
@@ -52,7 +53,8 @@ export interface OpcoesDeGeracao {
 
 /** O que a IA apontou e o checklist do card ainda não tem. */
 function itensNovos(pasta: PastaOperacional, nomes: string[], agora: string, importId?: string): ItemEspecifico[] {
-  const atuais = documentosDaPasta(pasta).map((d) => d.texto);
+  // Básico baixado pela fase não impede a IA de reabrir a mesma exigência como item do card.
+  const atuais = documentosDaPasta(pasta).filter((d) => !d.baixadoAuto).map((d) => d.texto);
   const novos: ItemEspecifico[] = [];
   for (const texto of nomes) {
     if (novos.length >= 8 || !chave(texto)) continue;
@@ -91,7 +93,7 @@ export async function gerarParaCard(
   const somenteAcao = opcoes.somenteAcao === true;
   if (!somenteAcao && !opcoes.forcar && pasta.mensagemSugeridaIA && pasta.iaMeta?.hash === hash && pasta.iaMeta.formato === FORMATO_DA_ACAO && pasta.iaMeta.estado === estadoCom([])) {
     return {
-      mensagem: pasta.mensagemSugeridaIA,
+      mensagem: comRodape(pasta.mensagemSugeridaIA, pasta.etapa),
       resumo: pasta.iaMeta.resumo,
       orientacao: pasta.orientacaoIA ?? [],
       origem: "ia",

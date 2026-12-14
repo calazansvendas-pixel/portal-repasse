@@ -434,7 +434,9 @@ conferir("limpa frase colada, nome de pessoa e resíduo do portal", sujo.join("|
 conferir("observação sem documento não cria item", documentosDaObservacao(["Cliente aguardando retorno do corretor", "Falta o comprovante"]).length === 0);
 const docs = documentosDaPasta(card({ etapa: "0.07", observacao: "Ok", historicoImportacoes: [{ dataHora: "2026-12-01T12:00:00.000Z", nomeArquivo: "a", etapa: "0.07", observacao: "Falta DARF de pagamento" }] }));
 conferir("documento pedido numa planilha antiga continua no checklist", docs.length === DOCUMENTOS_BASICOS.length + 1 && docs.at(-1).daObservacao === true);
-conferir("lista básica só nas etapas documentais", documentosDaPasta(card({ etapa: "5.03", observacao: "", historicoImportacoes: [] })).length === 0);
+const semPendencia = documentosDaPasta(card({ etapa: "5.03", observacao: "", historicoImportacoes: [] }));
+conferir("a partir da 2.00 sem pendência, a lista básica vem toda baixada", semPendencia.length === DOCUMENTOS_BASICOS.length && semPendencia.every((d) => d.baixadoAuto));
+conferir("antes da 2.00, etapa sem lista continua sem ela", documentosDaPasta(card({ etapa: "0.99", observacao: "", historicoImportacoes: [] })).length === 0);
 conferir("checklist sem frases instrucionais", ETAPAS_26.every((e) => e.passos.every((p) => !/^se |ligar|gatilho|alerta/i.test(p))));
 conferir("mensagem do card não cita empreendimento nem unidade", !/Vista dos Colibris|unidade 301/.test(mensagemDaPasta(regraPadrao("2.05"), card())));
 
@@ -625,17 +627,17 @@ await lerArquivo(arquivo("nota.pdf", tsv)).catch((e) => (recusado = e.message));
 conferir("outras extensões são recusadas", recusado.startsWith("Formato não aceito"));
 
 // ---------------------------------------------------------------------------- mensagem padrão do card
-const { mensagensSugeridas } = lib("etapas/mensagens");
+const { mensagensSugeridas, semRodape } = lib("etapas/mensagens");
 const { listarRegras } = lib("server/etapas");
 conferir("nenhuma sugestão cola a observação", ETAPAS_26.every((e) => !/\{observacao\}|abaixo/.test(Object.values(mensagensSugeridas(e.codigo)).join())));
 const pedir = card({ etapa: "0.01", observacao: "Recado interno da equipe", motivo: "", historicoImportacoes: [], checklist: { documentos: ["renda"] } });
 const padrao = mensagemDaPasta(regraPadrao("0.01"), pedir);
-conferir("pendentes em tópicos, antes da pergunta final", padrao.includes("• Carteira de Trabalho") && !padrao.includes("• Comprovante de Renda") && !padrao.includes("Recado interno") && !padrao.includes("Conferir cadastro") && padrao.endsWith("virar a pasta para 0.99?"));
+conferir("pendentes em tópicos, antes da pergunta final", padrao.includes("• Carteira de Trabalho") && !padrao.includes("• Comprovante de Renda") && !padrao.includes("Recado interno") && !padrao.includes("Conferir cadastro") && padrao.endsWith(`virar a pasta para 0.99?\n\n${lib("etapas/mensagens").RODAPE_CADASTRO_INICIAL}`));
 const marcadosTodos = mensagemDaPasta(regraPadrao("0.01"), pedir, { documentos: { pendentes: [], concluidos: ["x"] } });
 conferir("tudo marcado: conferência ok, sem pedir documento", marcadosTodos.includes("está ok") && !marcadosTodos.includes("•") && !marcadosTodos.includes("faltam"));
 const antigaComBloco = { ...regraPadrao("0.01"), mensagens: { padrao: "Olá! Texto do gestor.\n\nObservação:\n{observacao}" } };
 const doGestor = mensagemDaPasta(antigaComBloco, pedir);
-conferir("regra gravada com o bloco também sai sem ele", !doGestor.includes("Recado") && !doGestor.includes("Observação") && doGestor.startsWith("Olá! Texto do gestor.") && doGestor.endsWith("darmos andamento?"));
+conferir("regra gravada com o bloco também sai sem ele", !doGestor.includes("Recado") && !doGestor.includes("Observação") && doGestor.startsWith("Olá! Texto do gestor.") && semRodape(doGestor).endsWith("darmos andamento?"));
 conferir("etapa encerrada não cobra documento", !mensagemDaPasta(regraPadrao("3.99"), card({ etapa: "3.99", observacao: "Falta DARF de pagamento", historicoImportacoes: [] })).includes("•"));
 const bancoRegras = bancoDaFila();
 bancoRegras.docs.set("configuracoes_etapas/0.07", { codigo: "0.07", origem: "sugerida_ia", mensagens: { padrao: "velho {observacao}" } });
@@ -665,7 +667,7 @@ responder({ abertura: "Olá! Conferimos o cadastro.", topicos: [{ id: "D1", text
 const comIa = await gerarComIA(pastaIa, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] });
 conferir("IA recebe regra, próxima etapa, checklist, observação e anotações", enviado.regraDaEtapa.includes("0.99") && enviado.proximaEtapa.startsWith("0.99") && enviado.documentos.concluidos.join() === "Comprovante de Renda" && enviado.passos.pendentes.length === 0 && enviado.observacaoDaPlanilha.includes("viaja sexta") && enviado.anotacoesInternas.length === 1 && enviado.documentosConferidos === false);
 conferir("CPF e telefone escritos no texto não vão para a IA", !JSON.stringify(enviado).includes("123.456") && !JSON.stringify(enviado).includes("99999-8888"));
-conferir("documento pendente que a IA esquecer entra na lista", comIa.origem === "ia" && gravado.documentos.pendentes.slice(1).every((d) => comIa.mensagem.includes("• " + d)) && !comIa.mensagem.includes("• Comprovante de Renda") && comIa.mensagem.split("• ").length === gravado.documentos.pendentes.length + 1 && comIa.mensagem.endsWith("Consegue enviar?"));
+conferir("documento pendente que a IA esquecer entra na lista", comIa.origem === "ia" && gravado.documentos.pendentes.slice(1).every((d) => comIa.mensagem.includes("• " + d)) && !comIa.mensagem.includes("• Comprovante de Renda") && comIa.mensagem.split("• ").length === gravado.documentos.pendentes.length + 1 && lib("etapas/mensagens").semRodape(comIa.mensagem).endsWith("Consegue enviar?"));
 responder({ abertura: "Olá! Documentos conferidos.", topicos: [], fechamento: "Próximo passo: 0.99." });
 const tudo = await gerarComIA(pastaIa, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] }, { checklist: { documentos: { pendentes: [], concluidos: ["Ficha"] }, passos: { pendentes: [], concluidos: [] } } });
 conferir("tudo marcado: sem lista, e a IA sabe que a conferência está ok", enviado.documentosConferidos === true && !tudo.mensagem.includes("•"));
@@ -678,7 +680,7 @@ responder({
   jaAnexados: ["D1"],
 });
 const soFalta = await gerarComIA(comAnexo, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] }, { checklist: semAnexo });
-conferir("frase sobre o que já consta não chega ao corretor", !/já consta|anexou|[Rr]ecebemos|alteração de dados/.test(soFalta.mensagem) && soFalta.mensagem.startsWith("Conferimos a pasta") === false && soFalta.mensagem.includes("Conferimos a pasta no Portal.") && soFalta.mensagem.endsWith("virar a pasta para 0.99?"));
+conferir("frase sobre o que já consta não chega ao corretor", !/já consta|anexou|[Rr]ecebemos|alteração de dados/.test(soFalta.mensagem) && soFalta.mensagem.startsWith("Conferimos a pasta") === false && soFalta.mensagem.includes("Conferimos a pasta no Portal.") && lib("etapas/mensagens").semRodape(soFalta.mensagem).endsWith("virar a pasta para 0.99?"));
 conferir("item já anexado sai da lista da mensagem", !soFalta.mensagem.includes("Ficha da Morar") && soFalta.mensagem.includes("• Documento de identificação com foto"));
 conferir("IA recebe o arquivo anexado, o enfoque e a exceção da conferência inicial", enviado.arquivosAnexados.join() === "FICHACADASTRAL.pdf" && !!enviado.enfoque && enviado.podeVirarSeJaEstiverCompleta === true && "colaborador" in enviado);
 const falaNatural = "Oi, Eliane! Dá uma olhada no cadastro do Rodrigo no Portal e confere o FICHACADASTRAL.pdf. Se faltar algo, peça ao corretor e explique que ele precisa virar a pasta para 0.99.";
@@ -694,7 +696,7 @@ const virada = await (async () => {
   responder({ abertura: "Olá! Conferimos o cadastro.", topicos: [], fechamento: "Envie que a equipe vai virar a etapa. Consegue enviar?" });
   return gerarComIA(comAnexo, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] }, { checklist: semAnexo });
 })();
-conferir("a mensagem ao corretor não promete virada pela equipe", !/equipe vai virar/.test(virada.mensagem) && virada.mensagem.endsWith("Consegue enviar?"));
+conferir("a mensagem ao corretor não promete virada pela equipe", !/equipe vai virar/.test(virada.mensagem) && lib("etapas/mensagens").semRodape(virada.mensagem).endsWith("Consegue enviar?"));
 const fonteIA = fs.readFileSync(path.join(raiz, "src/lib/server/ia.ts"), "utf8");
 conferir("o prompt do card usa a voz do gestor e diz quem vira", fonteIA.includes("${QUEM_VIRA}") && fonteIA.includes("${VOZ}"));
 responder({ abertura: "Olá! Conferimos o cadastro.", topicos: [], fechamento: "Consegue enviar?" });
@@ -1086,7 +1088,8 @@ conferir("administrador adiciona e remove", (await pedir("POST", { cargo: "admin
 const { processarFila, gerarParaCard, carregarContexto } = lib("server/iaCards");
 const { importarPastas, idDaPasta } = lib("server/pastas");
 const { gerarComIA } = lib("server/ia");
-const { RESSALVA_LISTA_BASICA, mensagemDaPasta } = lib("kanban/pastas");
+const { mensagemDaPasta } = lib("kanban/pastas");
+const { RODAPE_CADASTRO_INICIAL, RODAPE_ANDAMENTO, semRodape, comRodape } = lib("etapas/mensagens");
 const { regraPadrao } = lib("etapas/regras");
 const gestor = { uid: "g", nome: "Gestor" };
 const fetchAntes = globalThis.fetch;
@@ -1122,22 +1125,38 @@ const gerada = await gerarParaCard(db, lido(), contexto, { tela: { documentos: {
 conferir("Gerar com IA monta a mensagem e grava no card", gerada.origem === "ia" && lido().mensagemSugeridaIA === gerada.mensagem && !corpo.systemInstruction.parts[0].text.includes("PREPARO DO CARD"));
 const m = gerada.mensagem;
 conferir("cobra só o que está desmarcado", !m.includes("• " + marcado) && todos.filter((t) => t !== marcado).length === m.split("• ").length - 1);
-conferir("abertura, transição, lista, ressalva e pedido, nessa ordem", m.indexOf("Identificamos o cadastro") < m.indexOf("Segue a lista dos itens pendentes:") && m.indexOf("Segue a lista") < m.indexOf("• ") && m.lastIndexOf("• ") < m.indexOf(RESSALVA_LISTA_BASICA) && m.indexOf(RESSALVA_LISTA_BASICA) < m.indexOf("vire a pasta"));
-conferir("a transição não sai repetida", !m.includes("Ainda faltam alguns documentos.") && m.split(RESSALVA_LISTA_BASICA).length === 2);
+conferir("abertura, transição, lista, pedido e rodapé, nessa ordem", m.indexOf("Identificamos o cadastro") < m.indexOf("Segue a lista dos itens pendentes:") && m.indexOf("Segue a lista") < m.indexOf("• ") && m.lastIndexOf("• ") < m.indexOf("vire a pasta") && m.endsWith(RODAPE_CADASTRO_INICIAL));
+conferir("a transição não sai repetida", !m.includes("Ainda faltam alguns documentos.") && m.split(RODAPE_CADASTRO_INICIAL).length === 2);
 saida = { abertura: "Olá! Documentos conferidos.", topicos: [], fechamento: "Vire a pasta para 0.99." };
 const semFalta = await gerarParaCard(db, lido(), contexto, { forcar: true, tela: { documentos: { concluidos: todos } } });
-conferir("sem cobrança de documento, sem ressalva", !semFalta.mensagem.includes(RESSALVA_LISTA_BASICA) && !semFalta.mensagem.includes("•"));
+conferir("tudo conferido na 0.01: sem lista, com o rodapé do cadastro", semFalta.mensagem.endsWith(RODAPE_CADASTRO_INICIAL) && !semFalta.mensagem.includes("•"));
 // Retorno: voltou de 0.99 por um motivo específico.
 const h = (dia, etapa, observacao = "") => ({ dataHora: `2026-12-0${dia}T12:00:00.000Z`, nomeArquivo: "x", etapa, observacao });
 const retornou = { ...lido(), etapa: "0.07", observacao: "Comprovante de residência ilegível", historicoImportacoes: [h(1, "0.99"), h(2, "0.07", "Comprovante de residência ilegível")] };
 saida = { abertura: "Olá! A pasta retornou. Esta é a lista básica para o cadastro inicial.", topicos: [{ id: "", texto: "Comprovante de residência legível" }], fechamento: "Envie o ajuste e vire a pasta para 0.99. Outros documentos complementares poderão ser solicitados." };
 const ajuste = await gerarComIA(retornou, regraPadrao("0.07"), false, { mensagem: "reserva", resumo: [] });
-conferir("retorno específico não fala em cadastro inicial", ajuste.origem === "ia" && ajuste.mensagem.includes("• Comprovante de residência legível") && !/cadastro inicial|lista básica|complementares/.test(ajuste.mensagem) && ajuste.mensagem.endsWith("vire a pasta para 0.99."));
-conferir("nas regras, o retorno também vai sem a ressalva", !mensagemDaPasta(regraPadrao("0.07"), retornou, { documentos: { pendentes: ["RG"], concluidos: [] } }).includes(RESSALVA_LISTA_BASICA));
+conferir("antes da 2.00, o rodapé é o do cadastro inicial, uma vez só e no fim", ajuste.origem === "ia" && ajuste.mensagem.includes("• Comprovante de residência legível") && semRodape(ajuste.mensagem).endsWith("vire a pasta para 0.99.") && !/cadastro inicial|complementares/.test(semRodape(ajuste.mensagem)) && ajuste.mensagem.endsWith(RODAPE_CADASTRO_INICIAL));
+
+// 2.05 com pendência na observação: básicos baixados, só a pendência fica em aberto.
+const aprovada = { ...lido(), etapa: "2.05", observacao: "Crédito aprovado, pendência certidão de nascimento", motivo: "", checklist: {}, documentosEspecificos: [], documentosExtras: [], historicoImportacoes: [h(1, "0.01"), h(2, "2.05", "Crédito aprovado, pendência certidão de nascimento")] };
+const { checklistDoCard } = lib("kanban/checklist");
+const baixa = checklistDoCard(aprovada).documentos;
+conferir("2.05: todo o básico vem concluído e só a certidão de nascimento fica pendente", baixa.pendentes.join("|") === "Certidão de nascimento" && DOCUMENTOS_BASICOS.every((d) => baixa.concluidos.includes(d.texto)));
+conferir("2.05: a tela não consegue reabrir o que a fase baixou", checklistDoCard(aprovada, { documentos: { concluidos: [] } }).documentos.pendentes.join("|") === "Certidão de nascimento");
+const fala205 = mensagemDaPasta(regraPadrao("2.05"), aprovada);
+conferir("2.05: a mensagem mantém o corpo, cobra a pendência e leva o rodapé de andamento", fala205.includes("consta como aprovado") && fala205.includes("• Certidão de nascimento") && !fala205.includes("• Carteira de Trabalho") && fala205.endsWith(RODAPE_ANDAMENTO) && !fala205.includes("cadastro inicial"));
+const limpa205 = { ...aprovada, observacao: "Crédito aprovado", historicoImportacoes: [h(2, "2.05", "Crédito aprovado")] };
+conferir("2.05 sem pendência: nada em aberto e sem lista na mensagem", !checklistDoCard(limpa205).documentos.pendentes.length && !mensagemDaPasta(regraPadrao("2.05"), limpa205).includes("•"));
+conferir("2.05: básico citado pelo apelido também é cobrado", checklistDoCard({ ...aprovada, observacao: "Aprovado. Falta RG" }).documentos.pendentes.join().includes("RG"));
+saida = { abertura: "Olá! O crédito de Sob Demanda foi aprovado.", topicos: [{ id: "D1", texto: "Certidão de nascimento" }], fechamento: "Envie pelo Portal, por favor. Novas pendências poderão surgir." };
+const ia205 = await gerarComIA(aprovada, regraPadrao("2.05"), false, { mensagem: "reserva", resumo: [] });
+const pedido205 = JSON.parse(corpo.contents[0].parts[0].text);
+conferir("2.05 na IA: só a pendência vai como pendente e o rodapé é o de andamento", pedido205.documentos.pendentes.map((d) => d.nome).join() === "Certidão de nascimento" && pedido205.documentosConferidos === false && ia205.mensagem.includes("• Certidão de nascimento") && ia205.mensagem.endsWith(RODAPE_ANDAMENTO) && ia205.mensagem.split(/novas pendências/i).length === 2);
+conferir("o rodapé troca com a fase e não sai em etapa encerrada", comRodape(ia205.mensagem, "0.01").endsWith(RODAPE_CADASTRO_INICIAL) && !comRodape(ia205.mensagem, "0.01").includes(RODAPE_ANDAMENTO) && comRodape(ia205.mensagem, "9.09") === semRodape(ia205.mensagem));
 saida = { abertura: "Olá! x", topicos: [{ id: "", texto: "Comprovante de residência legível" }], fechamento: "Envie e vire a pasta." };
 const inicial = await gerarComIA({ ...retornou, etapa: "0.01" }, regraPadrao("0.01"), false, { mensagem: "reserva", resumo: [] });
-conferir("na 0.01 a ressalva permanece", inicial.mensagem.includes(RESSALVA_LISTA_BASICA));
-conferir("a mensagem das regras também leva a ressalva", mensagemDaPasta(regraPadrao("0.01"), lido(), { documentos: { pendentes: ["RG"], concluidos: [] } }).includes(RESSALVA_LISTA_BASICA));
+conferir("na 0.01 o rodapé é o do cadastro inicial", inicial.mensagem.endsWith(RODAPE_CADASTRO_INICIAL));
+conferir("a mensagem das regras também leva o rodapé", mensagemDaPasta(regraPadrao("0.01"), lido(), { documentos: { pendentes: ["RG"], concluidos: [] } }).endsWith(RODAPE_CADASTRO_INICIAL));
 globalThis.fetch = fetchAntes;
 delete process.env.GEMINI_API_KEY;
 

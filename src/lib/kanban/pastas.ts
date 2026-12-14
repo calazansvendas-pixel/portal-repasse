@@ -2,12 +2,13 @@
 // Módulo puro: usado pela tela, pelo servidor e pelos testes.
 import { rotuloDaEtapa } from "@/lib/etapas/catalogo";
 import { gatilhos, regraPadrao, slaDaRegra } from "@/lib/etapas/regras";
-import { MENSAGENS_CONFERIDAS, mensagensSugeridas } from "@/lib/etapas/mensagens";
+import { MENSAGENS_CONFERIDAS, cadastroAnalisado, comRodape, mensagensSugeridas } from "@/lib/etapas/mensagens";
 import type { Regra } from "@/lib/etapas/regras";
 import { diasUteisEntre } from "@/lib/kanban/diasUteis";
-import { documentosDaPasta, type ItemEspecifico } from "@/lib/kanban/documentos";
+import { checklistDoCard } from "@/lib/kanban/checklist";
+import { DOCUMENTOS_BASICOS, type ItemEspecifico } from "@/lib/kanban/documentos";
 import { exigenciasDaObservacao } from "@/lib/kanban/exigencias";
-import { ETAPAS_ENCERRADAS, cabeRessalva, estadoDoPrompt, orientacaoProibida, primeiroNome, situacaoDaEntrada, variante, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
+import { ETAPAS_ENCERRADAS, estadoDoPrompt, orientacaoProibida, primeiroNome, situacaoDaEntrada, variante, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
 import type { EstadoPasta } from "@/lib/kanban/lotes";
 import type { Conclusao } from "@/lib/kanban/situacao";
 import type { MotivoRetorno, NotaOperacional, StatusOperacional } from "@/lib/kanban/espera";
@@ -253,21 +254,11 @@ const COBRANCA = ["0.01", "0.04", "0.07", "1.17", "2.051", "5.04", "5.06", "9.01
 /** A observação é da equipe: não vai colada na mensagem, mesmo que o texto da regra ainda peça. */
 const BLOCO_OBSERVACAO = /(^|\n)[ \t]*(?:Observação:\s*)?\{observacao\}[ \t]*(?=\n|$)/g;
 
-function documentosGravados(p: PastaOperacional) {
-  const marcados = new Set(p.checklist?.documentos ?? []);
-  const todos = documentosDaPasta(p);
-  return { pendentes: todos.filter((d) => !marcados.has(d.id)).map((d) => d.texto), concluidos: todos.filter((d) => marcados.has(d.id)).map((d) => d.texto) };
-}
-
 const AJUSTE_GENERICO = "identificamos um ajuste necessário.";
 
-/** Vai nas cobranças de documentos da conferência inicial (ver `cabeRessalva`). */
-export const RESSALVA_LISTA_BASICA =
-  "Importante: esta é a lista básica para o cadastro inicial, então outros documentos complementares poderão ser solicitados ao longo da análise.";
-
 /** O que falta entra antes da pergunta final; sem pergunta, a mensagem ganha uma. */
-function comPendencias(mensagem: string, pendentes: string[], documental: boolean): string {
-  const topicos = pendentes.map((d) => `• ${d}`).join("\n") + (documental ? `\n\n${RESSALVA_LISTA_BASICA}` : "");
+function comPendencias(mensagem: string, pendentes: string[]): string {
+  const topicos = pendentes.map((d) => `• ${d}`).join("\n");
   // Frase que já anuncia a lista (termina em ":") dispensa o cabeçalho.
   const lista = (antes: string) => (antes.endsWith(":") ? topicos : `O que ainda falta:\n${topicos}`);
   const final = mensagem.match(/^([\s\S]*[.!:])\s+(\p{Lu}(?:(?![.!?]\s)[^\n])*\?)$/u);
@@ -289,11 +280,13 @@ export function mensagemDaPasta(
   } = {}
 ): string {
   const parametros = opcoes.parametros ?? PARAMETROS_PADRAO;
-  const documentos = opcoes.documentos ?? documentosGravados(p);
+  const documentos = opcoes.documentos ?? checklistDoCard(p).documentos;
+  // Básico baixado pela fase não conta como conferência da equipe nem cala o que a observação pede.
+  const daEquipe = cadastroAnalisado(p.etapa) ? documentos.concluidos.filter((t) => !DOCUMENTOS_BASICOS.some((d) => d.texto === t)) : documentos.concluidos;
   const cobra = COBRANCA.includes(p.etapa) || (p.etapa === "3.07" && opcoes.modo === "ajuste");
   const exigencias =
-    cobra && opcoes.exigencias !== false ? exigenciasDaObservacao([p.motivo ?? "", p.observacao], documentos) : { itens: [], cobertos: [] };
-  const conferidos = !documentos.pendentes.length && !exigencias.itens.length && documentos.concluidos.length > 0;
+    cobra && opcoes.exigencias !== false ? exigenciasDaObservacao([p.motivo ?? "", p.observacao], { pendentes: documentos.pendentes, concluidos: daEquipe }) : { itens: [], cobertos: [] };
+  const conferidos = !documentos.pendentes.length && !exigencias.itens.length && daEquipe.length > 0;
   const padrao = mensagensSugeridas(p.etapa);
   const modelos = Object.fromEntries(
     Object.entries(regra.mensagens).map(([modo, texto]) => [
@@ -313,8 +306,7 @@ export function mensagemDaPasta(
   if (pendencias.length) {
     // Na 3.07, o que há para ajustar substitui a frase genérica.
     if (p.etapa === "3.07" && opcoes.modo === "ajuste") base = base.replace(AJUSTE_GENERICO, "precisamos ajustar o seguinte:");
-    // Na 3.07 o que se lista são ajustes da proposta, não documentos.
-    base = comPendencias(base, pendencias, p.etapa !== "3.07" && cabeRessalva(p));
+    base = comPendencias(base, pendencias);
   }
   const extras: string[] = [];
   if (p.etapa === "3.99" && pediuOutraEquipe(p)) extras.push("A pasta foi solicitada por outra equipe: a transferência segue a regra dos 30 dias.");
@@ -325,5 +317,5 @@ export function mensagemDaPasta(
   if (COBRANCA.includes(p.etapa) && naEtapa.length > 1 && dataCurta(naEtapa[0].dataHora) !== dataCurta(naEtapa[naEtapa.length - 1].dataHora)) {
     extras.push(`Esse ponto está em aberto desde ${dataCurta(naEtapa[0].dataHora)}.`);
   }
-  return [base, ...extras].join("\n\n");
+  return comRodape([base, ...extras].join("\n\n"), p.etapa);
 }
