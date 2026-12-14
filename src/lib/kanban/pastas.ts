@@ -2,11 +2,11 @@
 // Módulo puro: usado pela tela, pelo servidor e pelos testes.
 import { rotuloDaEtapa } from "@/lib/etapas/catalogo";
 import { gatilhos, regraPadrao, slaDaRegra } from "@/lib/etapas/regras";
-import { MENSAGENS_CONFERIDAS, cadastroAnalisado, comRodape, mensagensSugeridas } from "@/lib/etapas/mensagens";
+import { MENSAGENS_CONFERIDAS, comRodape, mensagensSugeridas } from "@/lib/etapas/mensagens";
 import type { Regra } from "@/lib/etapas/regras";
 import { diasUteisEntre } from "@/lib/kanban/diasUteis";
 import { checklistDoCard } from "@/lib/kanban/checklist";
-import { DOCUMENTOS_BASICOS, type ItemEspecifico } from "@/lib/kanban/documentos";
+import type { ItemEspecifico } from "@/lib/kanban/documentos";
 import { exigenciasDaObservacao } from "@/lib/kanban/exigencias";
 import { ETAPAS_ENCERRADAS, estadoDoPrompt, orientacaoProibida, primeiroNome, situacaoDaEntrada, variante, type IaMeta, type IaPendente } from "@/lib/kanban/iaCard";
 import type { EstadoPasta } from "@/lib/kanban/lotes";
@@ -281,12 +281,10 @@ export function mensagemDaPasta(
 ): string {
   const parametros = opcoes.parametros ?? PARAMETROS_PADRAO;
   const documentos = opcoes.documentos ?? checklistDoCard(p).documentos;
-  // Básico baixado pela fase não conta como conferência da equipe nem cala o que a observação pede.
-  const daEquipe = cadastroAnalisado(p.etapa) ? documentos.concluidos.filter((t) => !DOCUMENTOS_BASICOS.some((d) => d.texto === t)) : documentos.concluidos;
   const cobra = COBRANCA.includes(p.etapa) || (p.etapa === "3.07" && opcoes.modo === "ajuste");
   const exigencias =
-    cobra && opcoes.exigencias !== false ? exigenciasDaObservacao([p.motivo ?? "", p.observacao], { pendentes: documentos.pendentes, concluidos: daEquipe }) : { itens: [], cobertos: [] };
-  const conferidos = !documentos.pendentes.length && !exigencias.itens.length && daEquipe.length > 0;
+    cobra && opcoes.exigencias !== false ? exigenciasDaObservacao([p.motivo ?? "", p.observacao], documentos) : { itens: [], cobertos: [] };
+  const conferidos = !documentos.pendentes.length && !exigencias.itens.length && documentos.concluidos.length > 0;
   const padrao = mensagensSugeridas(p.etapa);
   const modelos = Object.fromEntries(
     Object.entries(regra.mensagens).map(([modo, texto]) => [

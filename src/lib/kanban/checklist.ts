@@ -25,13 +25,10 @@ const separar = (todos: string[], feitos: unknown): Separados => {
 export function checklistDoCard(pasta: PastaOperacional, tela?: { documentos?: { concluidos?: unknown } } | null): ChecklistDoCard {
   const documentos = documentosDaPasta(pasta);
   const baixados = new Set(pasta.checklist?.documentos ?? []);
-  const daTela = tela?.documentos?.concluidos;
-  const marcados = Array.isArray(daTela) ? daTela : documentos.filter((d) => baixados.has(d.id)).map((d) => d.texto);
   return {
     documentos: separar(
       documentos.map((d) => d.texto),
-      // O que a fase da pasta já baixou vale mesmo que a tela não mande.
-      [...marcados, ...documentos.filter((d) => d.baixadoAuto).map((d) => d.texto)]
+      tela?.documentos?.concluidos ?? documentos.filter((d) => baixados.has(d.id)).map((d) => d.texto)
     ),
     passos: { pendentes: [], concluidos: [] },
   };

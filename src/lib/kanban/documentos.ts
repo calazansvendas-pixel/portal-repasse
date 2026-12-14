@@ -12,9 +12,10 @@ export interface Documento {
   manual?: boolean;
   /** Está em `documentosEspecificos`: pode ser retirado. */
   removivel?: boolean;
-  /** Básico baixado pela fase da pasta (`>= 2.00`), sem precisar de marcação. */
-  baixadoAuto?: boolean;
 }
+
+// Tarefas genéricas do checklist antigo: não são documento nem pendência, mesmo se gravadas.
+const GENERICOS = /^(conferir (o )?cadastro( no portal)?|conferir (os )?documentos( anexados)?|virar (a )?pasta( para 0\.99( \/ cobrar virada)?)?)\.?$/;
 
 /** Item gravado em `documentosEspecificos`: vale só para o card. */
 export interface ItemEspecifico {
@@ -163,13 +164,13 @@ interface PastaComTextos {
  * quando a planilha seguinte traz outro texto.
  */
 export function documentosDaPasta(p: PastaComTextos): Documento[] {
-  // Depois da análise do correspondente, a lista básica aparece toda baixada e só a observação cobra.
+  // Depois da análise do correspondente, a lista básica sai do checklist e só a observação cobra.
   const analisado = cadastroAnalisado(p.etapa);
   const comBasicos = !analisado && ETAPAS_COM_DOCUMENTOS.includes(p.etapa);
-  const basicos = analisado ? DOCUMENTOS_BASICOS.map((d) => ({ ...d, baixadoAuto: true })) : comBasicos ? DOCUMENTOS_BASICOS : [];
+  const basicos = comBasicos ? DOCUMENTOS_BASICOS : [];
   const antigos = p.historicoImportacoes.map((h) => h.observacao);
   const atuais = [p.motivo ?? "", p.observacao];
-  // Sem a lista básica em aberto, um básico pedido agora precisa aparecer; o do histórico, não.
+  // Sem a lista básica, um básico pedido agora precisa aparecer; o do histórico, não.
   const lidos = comBasicos
     ? documentosDaObservacao([...antigos, ...atuais])
     : [...documentosDaObservacao(antigos), ...documentosDaObservacao(atuais, false), ...(analisado ? citadosPeloApelido(atuais) : [])];
@@ -182,5 +183,5 @@ export function documentosDaPasta(p: PastaComTextos): Documento[] {
     const daIA = origem === "ia";
     extras.set(id, { id, texto: extras.get(id)?.texto ?? texto, ...(daIA ? { daObservacao: true } : { manual: true }), removivel: true });
   }
-  return [...basicos, ...extras.values()];
+  return [...basicos, ...[...extras.values()].filter((d) => !GENERICOS.test(normalize(d.texto).trim()))];
 }

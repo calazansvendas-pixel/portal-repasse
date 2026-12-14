@@ -40,7 +40,7 @@ const ALERTA_25 = "Alerta de 25 dias (regra dos 30 dias)";
 const ETAPAS_BASE: Etapa[] = [
   e("0.01", "Inclusão da pasta", 5, ["0.99"], "3.99",
     "Conferir cadastro e documentos no Portal. Se já inseriu tudo, virar para 0.99; se faltar, ligar cobrando os itens literais e a virada para 0.99.",
-    ["Conferir cadastro no Portal", "Conferir os documentos anexados", "Virar a pasta para 0.99 / cobrar virada"]),
+    []),
   e("0.04", "Apontamento / CONRES", 5, ["0.99"], "3.99",
     "Ler o apontamento/CONRES literal e ligar alinhando regularização, comprovante de baixa e virada para reanálise.",
     ["Ler o apontamento / CONRES", "Alinhar a regularização", "Receber o comprovante de baixa", "Virar a pasta para reanálise"]),

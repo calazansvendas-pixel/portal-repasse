@@ -53,8 +53,7 @@ export interface OpcoesDeGeracao {
 
 /** O que a IA apontou e o checklist do card ainda não tem. */
 function itensNovos(pasta: PastaOperacional, nomes: string[], agora: string, importId?: string): ItemEspecifico[] {
-  // Básico baixado pela fase não impede a IA de reabrir a mesma exigência como item do card.
-  const atuais = documentosDaPasta(pasta).filter((d) => !d.baixadoAuto).map((d) => d.texto);
+  const atuais = documentosDaPasta(pasta).map((d) => d.texto);
   const novos: ItemEspecifico[] = [];
   for (const texto of nomes) {
     if (novos.length >= 8 || !chave(texto)) continue;

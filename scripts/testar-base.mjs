@@ -435,8 +435,12 @@ conferir("observação sem documento não cria item", documentosDaObservacao(["C
 const docs = documentosDaPasta(card({ etapa: "0.07", observacao: "Ok", historicoImportacoes: [{ dataHora: "2026-12-01T12:00:00.000Z", nomeArquivo: "a", etapa: "0.07", observacao: "Falta DARF de pagamento" }] }));
 conferir("documento pedido numa planilha antiga continua no checklist", docs.length === DOCUMENTOS_BASICOS.length + 1 && docs.at(-1).daObservacao === true);
 const semPendencia = documentosDaPasta(card({ etapa: "5.03", observacao: "", historicoImportacoes: [] }));
-conferir("a partir da 2.00 sem pendência, a lista básica vem toda baixada", semPendencia.length === DOCUMENTOS_BASICOS.length && semPendencia.every((d) => d.baixadoAuto));
-conferir("a 0.99 traz a lista básica em aberto", documentosDaPasta(card({ etapa: "0.99", observacao: "", historicoImportacoes: [] })).filter((d) => !d.baixadoAuto).length === DOCUMENTOS_BASICOS.length);
+conferir("a partir da 2.00 sem pendência, o checklist fica vazio", semPendencia.length === 0);
+const antigos = ["Conferir cadastro", "Conferir documentos", "Virar pasta", "Conferir cadastro no Portal", "Conferir os documentos anexados", "Virar a pasta para 0.99 / cobrar virada"];
+const comGenericos = documentosDaPasta(card({ etapa: "0.01", observacao: "", historicoImportacoes: [], documentosExtras: antigos, documentosEspecificos: antigos.map((texto, i) => ({ id: "g" + i, texto, criadoEm: "", autorNome: "IA", origem: "ia" })) }));
+conferir("itens genéricos já gravados não aparecem no checklist", comGenericos.map((d) => d.id).join() === DOCUMENTOS_BASICOS.map((d) => d.id).join());
+conferir("a regra padrão da 0.01 não traz os passos genéricos", !/Conferir cadastro no Portal|Conferir os documentos anexados|Virar a pasta para 0\.99 \/ cobrar/.test(lib("etapas/regras").regraPadrao("0.01").acao));
+conferir("a 0.99 traz a lista básica em aberto", documentosDaPasta(card({ etapa: "0.99", observacao: "", historicoImportacoes: [] })).length === DOCUMENTOS_BASICOS.length);
 conferir("antes da 2.00, etapa fora da relação continua sem a lista", documentosDaPasta(card({ etapa: "0.15", observacao: "", historicoImportacoes: [] })).length === 0);
 conferir("checklist sem frases instrucionais", ETAPAS_26.every((e) => e.passos.every((p) => !/^se |ligar|gatilho|alerta/i.test(p))));
 conferir("mensagem do card não cita empreendimento nem unidade", !/Vista dos Colibris|unidade 301/.test(mensagemDaPasta(regraPadrao("2.05"), card())));
@@ -1142,8 +1146,7 @@ conferir("antes da 2.00, o rodapé é o do cadastro inicial, uma vez só e no fi
 const aprovada = { ...lido(), etapa: "2.05", observacao: "Crédito aprovado, pendência certidão de nascimento", motivo: "", checklist: {}, documentosEspecificos: [], documentosExtras: [], historicoImportacoes: [h(1, "0.01"), h(2, "2.05", "Crédito aprovado, pendência certidão de nascimento")] };
 const { checklistDoCard } = lib("kanban/checklist");
 const baixa = checklistDoCard(aprovada).documentos;
-conferir("2.05: todo o básico vem concluído e só a certidão de nascimento fica pendente", baixa.pendentes.join("|") === "Certidão de nascimento" && DOCUMENTOS_BASICOS.every((d) => baixa.concluidos.includes(d.texto)));
-conferir("2.05: a tela não consegue reabrir o que a fase baixou", checklistDoCard(aprovada, { documentos: { concluidos: [] } }).documentos.pendentes.join("|") === "Certidão de nascimento");
+conferir("2.05: o checklist traz só a certidão de nascimento", baixa.pendentes.join("|") === "Certidão de nascimento" && baixa.concluidos.length === 0);
 const fala205 = mensagemDaPasta(regraPadrao("2.05"), aprovada);
 conferir("2.05: a mensagem mantém o corpo, cobra a pendência e leva o rodapé de andamento", fala205.includes("consta como aprovado") && fala205.includes("• Certidão de nascimento") && !fala205.includes("• Carteira de Trabalho") && fala205.endsWith(RODAPE_ANDAMENTO) && !fala205.includes("cadastro inicial"));
 const limpa205 = { ...aprovada, observacao: "Crédito aprovado", historicoImportacoes: [h(2, "2.05", "Crédito aprovado")] };

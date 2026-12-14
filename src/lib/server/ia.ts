@@ -6,7 +6,6 @@ import type { AlertaDeLote } from "@/lib/kanban/loteVolume";
 import { diasUteisEntre } from "@/lib/kanban/diasUteis";
 import { orientacaoProibida, primeiroNome, prometeVirada, retornoEspecifico, situacaoDaEntrada, variante } from "@/lib/kanban/iaCard";
 import { checklistDoCard, type ChecklistDoCard } from "@/lib/kanban/checklist";
-import { DOCUMENTOS_BASICOS } from "@/lib/kanban/documentos";
 import { cadastroAnalisado, comRodape, semRodape } from "@/lib/etapas/mensagens";
 import { dataHoraCurta, type PastaOperacional } from "@/lib/kanban/pastas";
 import { aplicarLigacao } from "@/lib/services/taskRouter";
@@ -201,9 +200,6 @@ export async function gerarComIA(
   const soOMotivoAtual = retornoEspecifico(pasta);
   const registros = [pasta.observacao, pasta.motivo, ...pasta.historicoImportacoes.map((h) => h.observacao), ...(pasta.notasOperacionais ?? []).map((n) => n.texto)];
   const arquivos = [...new Set(registros.flatMap((t) => (t ?? "").match(/[^\s:;,()]+\.(?:pdf|jpe?g|png|docx?)\b/gi) ?? []))];
-  // Na 2.00 em diante os básicos vêm baixados pela fase: não são conferência feita pela equipe.
-  const analisado = cadastroAnalisado(pasta.etapa);
-  const conferidosPelaEquipe = checklist.documentos.concluidos.filter((t) => !analisado || !DOCUMENTOS_BASICOS.some((d) => d.texto === t));
   // Vai só o necessário para a mensagem: nada de renda, CPF ou telefone.
   const dados = {
     cliente: pasta.cliente,
@@ -224,12 +220,12 @@ export async function gerarComIA(
     passos: { pendentes: numerar("P", checklist.passos.pendentes), concluidos: checklist.passos.concluidos },
     situacaoDosDocumentos: documentosPendentes.length
       ? "Há documentos pendentes."
-      : conferidosPelaEquipe.length
+      : checklist.documentos.concluidos.length
         ? "Todos conferidos: não peça documentos que já estão em concluidos; diga que a conferência dos documentos está ok e oriente o próximo passo."
-        : analisado
+        : cadastroAnalisado(pasta.etapa)
           ? "O cadastro básico já foi analisado e a observação não aponta documento pendente: não peça documentos e siga a regra da etapa."
           : "Esta etapa não tem lista de documentos.",
-    documentosConferidos: !documentosPendentes.length && conferidosPelaEquipe.length > 0,
+    documentosConferidos: !documentosPendentes.length && checklist.documentos.concluidos.length > 0,
     observacaoDaPlanilha: livre(pasta.observacao),
     motivoDaPlanilha: livre(pasta.motivo),
     anotacoesInternas: (pasta.notasOperacionais ?? []).slice(-30).map((n) => ({ quando: dataHoraCurta(n.criadoEm), etapa: n.etapaCodigo, texto: livre(n.texto) })),

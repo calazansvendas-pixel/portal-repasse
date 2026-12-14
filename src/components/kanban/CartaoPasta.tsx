@@ -137,15 +137,14 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
     pendentes: itens.filter((i) => !feito(i)).map(nome),
     concluidos: itens.filter(feito).map(nome),
   });
-  const baixado = (d: (typeof documentos)[number]) => !!d.baixadoAuto || baixados.includes(d.id);
-  const documentosDaTela = separar(documentos, baixado, (d) => d.texto);
+  const documentosDaTela = separar(documentos, (d) => baixados.includes(d.id), (d) => d.texto);
   // O campo nasce em branco: só a IA (a pedido) o preenche. Sem IA, ou se ela falhar, valem as regras.
   const situacaoAtual = `${modo}|${falou}`;
   const pelasRegras = !daIA && (!iaDisponivel || semResposta === situacaoAtual);
   const mensagem = daIA ? comRodape(daIA.mensagem, pasta.etapa) : (pelasRegras ? mensagemDaPasta(regra, pasta, { modo, falouPorTelefone: falou, parametros, documentos: documentosDaTela }) : "");
   const outraSituacao = !mensagem && !!ia?.mensagem;
   const total = documentos.length;
-  const feitos = documentos.filter(baixado).length;
+  const feitos = documentos.filter((d) => baixados.includes(d.id)).length;
 
   const estadoAtual = estadoDaMensagem(pasta, regra, {
     documentos: documentosDaTela.pendentes,
@@ -390,7 +389,8 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
           </form>
         </section>
 
-        <Recolhivel titulo={`Checklist (${feitos}/${total})`}>
+        {/* Sem item, não há lista nem contador: resta só incluir um à mão. */}
+        <Recolhivel titulo={total ? `Checklist (${feitos}/${total})` : "Adicionar item ao checklist"}>
             {documentos.length > 0 && (
               <>
                 <h5 className="section-label mb-2">Documentos e pendências</h5>
@@ -398,9 +398,9 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
                   {documentos.map((d) => (
                     <li key={d.id}>
                       <label className="flex items-start gap-2 text-xs text-ink-primary dark:text-white/90">
-                        <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-morar-primary" checked={baixado(d)} disabled={d.baixadoAuto} title={d.baixadoAuto ? "Baixado: cadastro básico já analisado" : undefined} onChange={() => alternarDocumento(d.id)} />
+                        <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-morar-primary" checked={baixados.includes(d.id)} onChange={() => alternarDocumento(d.id)} />
                         <span className="min-w-0 break-words">
-                          <span className={cn(baixado(d) && "text-ink-muted line-through")}>{d.texto}</span>
+                          <span className={cn(baixados.includes(d.id) && "text-ink-muted line-through")}>{d.texto}</span>
                           {(d.daObservacao || d.manual) && (
                             <span className="ml-1 whitespace-nowrap rounded bg-morar-tint px-1 text-[10px] font-semibold text-morar-primary dark:bg-white/10 dark:text-brand-300">
                               {d.manual ? "Só deste card" : "Obs. da pasta"}
@@ -419,7 +419,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
               </>
             )}
             <form
-              className="mt-3 flex gap-2 border-t border-morar-divider pt-2 dark:border-white/10"
+              className={cn("flex gap-2", total > 0 && "mt-3 border-t border-morar-divider pt-2 dark:border-white/10")}
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (item.trim() && (await salvar(() => onAdicionarItem(pasta.id, item.trim())))) setItem("");
