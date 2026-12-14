@@ -16,6 +16,8 @@ export interface LinhaImportada {
   unidade: string;
   /** Corretor e/ou imobiliária. */
   corretor: string;
+  /** Só quando a planilha traz a coluna "Imobiliária". */
+  imobiliaria?: string;
   /** Praça ou loja, como veio. */
   praca: string;
   observacao: string;
@@ -241,6 +243,7 @@ export function lerMatriz(matriz: unknown[][]): Leitura | null {
         empreendimento: texto(valor("empreendimento")),
         unidade: [bloco && (/bloco|torre|quadra/i.test(bloco) ? bloco : `Bloco ${bloco}`), unidade].filter(Boolean).join(" - "),
         corretor: [...new Set([texto(valor("corretor")), texto(valor("imobiliaria"))].filter(Boolean))].join(" · "),
+        ...(texto(valor("imobiliaria")) ? { imobiliaria: texto(valor("imobiliaria")) } : {}),
         praca: texto(valor("praca")),
         observacao: paragrafo(valor("observacao")),
         motivo: texto(valor("motivo")),

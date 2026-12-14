@@ -295,7 +295,7 @@ export function mensagemDaPasta(
   );
   let base = montarMensagem(
     { mensagens: semImovel(modelos) },
-    { etapa: p.etapa, cliente: p.cliente, produto: p.empreendimento, unidade: p.unidade, observacao: p.observacao, financiamento: p.financiamento },
+    { etapa: p.etapa, cliente: p.cliente, produto: p.empreendimento, unidade: p.unidade, observacao: p.observacao, financiamento: p.financiamento, imobiliaria: p.imobiliaria, corretor: p.corretor },
     { ...opcoes, parametros }
   );
   const pendencias = ETAPAS_ENCERRADAS.includes(p.etapa)

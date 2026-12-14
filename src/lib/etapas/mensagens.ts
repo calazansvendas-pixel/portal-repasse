@@ -1,6 +1,6 @@
 // Sugestões de fala ao corretor, uma por etapa. São só para copiar e colar: nada é enviado pelo
 // sistema. A observação da planilha não é colada na mensagem; no card, os documentos pendentes entram
-// em tópicos (ver `mensagemDaPasta`). Placeholders: {cliente} {empreendimento} {unidade} {observacao} {financiamento} e, vindos
+// em tópicos (ver `mensagemDaPasta`). Placeholders: {cliente} {empreendimento} {unidade} {observacao} {financiamento} {imobiliaria} e, vindos
 // dos Parâmetros Comerciais, {taxaMCMV} {taxaSBPE}.
 //
 // Regras ao editar estes textos:
@@ -10,6 +10,53 @@
 //  - Boletos (5.05 e 5.06) vão por E-MAIL ao corretor, nunca por WhatsApp.
 
 import { etapaDoCatalogo, rotuloDaEtapa } from "./catalogo";
+
+/** Os campos da pasta que um modelo pode citar. `produto` é o empreendimento, como no roteador. */
+export interface DadosDaPasta {
+  cliente?: string | null;
+  unidade?: string | null;
+  empreendimento?: string | null;
+  produto?: string | null;
+  imobiliaria?: string | null;
+  /** "Corretor" ou "Corretor · Imobiliária", como a importação grava. */
+  corretor?: string | null;
+}
+
+/** Nome todo em maiúsculas ou minúsculas vira "Cordeiro Imóveis"; o já escrito com as duas fica como está. */
+function legivel(nome: string): string {
+  if (/\p{Lu}/u.test(nome) && /\p{Ll}/u.test(nome)) return nome;
+  return nome
+    .toLocaleLowerCase("pt-BR")
+    .split(" ")
+    .map((p, i) => {
+      if (i > 0 && /^(de|da|do|das|dos|e)$/.test(p)) return p;
+      // Sigla sem vogal ("MGF", "RJ") continua em maiúsculas.
+      return /[aeiouáéíóúâêôãõ]/.test(p) ? p.charAt(0).toLocaleUpperCase("pt-BR") + p.slice(1) : p.toLocaleUpperCase("pt-BR");
+    })
+    .join(" ");
+}
+
+/** A imobiliária da pasta; sem a coluna própria, o que a planilha trouxe como corretor. */
+export function nomeDaImobiliaria(p: DadosDaPasta): string {
+  const nome = p.imobiliaria?.trim() || p.corretor?.split("·").pop()?.trim() || "";
+  return nome ? legivel(nome.replace(/\s+/g, " ")) : "parceiro";
+}
+
+/** {imobiliaria}, {imobiliária} e {corretor} saem sempre com o nome de quem atende a pasta. */
+export const CHAVE_IMOBILIARIA = /\{\s*(?:imobili[aá]ria|corretor)\s*\}/giu;
+
+/** Para textos já prontos (mensagem salva ou escrita pela IA) que ainda tragam a chave crua. */
+export function preencherPasta(texto: string, p: DadosDaPasta): string {
+  const valores: Record<string, string> = {
+    cliente: p.cliente?.trim() || "cliente",
+    unidade: p.unidade?.trim() || "não informada",
+    empreendimento: (p.empreendimento ?? p.produto)?.trim() || "empreendimento não informado",
+  };
+  return texto
+    .normalize("NFC")
+    .replace(CHAVE_IMOBILIARIA, () => nomeDaImobiliaria(p))
+    .replace(/\{(cliente|unidade|empreendimento)\}/g, (_, campo: string) => valores[campo]);
+}
 
 /** "padrao" em todas as etapas, menos a 3.07, que tem os dois modos. */
 export type Mensagens = Record<string, string>;

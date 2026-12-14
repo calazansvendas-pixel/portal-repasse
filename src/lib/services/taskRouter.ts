@@ -2,6 +2,7 @@
 // Módulo puro: usado pelo Kanban, pelo servidor e pelos testes.
 import { chaveNome, ehGeral, regraPadrao, responsavelPadrao, type Regra } from "@/lib/etapas/regras";
 import { etapaDoCatalogo } from "@/lib/etapas/catalogo";
+import { CHAVE_IMOBILIARIA, nomeDaImobiliaria } from "@/lib/etapas/mensagens";
 import { PRACAS_OFICIAIS } from "@/lib/pracas";
 import { PARAMETROS_PADRAO, reais, type Parametros } from "@/lib/parametros";
 
@@ -14,6 +15,8 @@ export interface Pasta {
   unidade?: string | null;
   observacao?: string | null;
   financiamento?: string | null;
+  imobiliaria?: string | null;
+  corretor?: string | null;
 }
 
 export interface Roteamento {
@@ -137,6 +140,8 @@ export function montarMensagem(
   };
   // Uma passada só: o que vier dentro da observação não é tratado como placeholder.
   return modelo
+    .normalize("NFC")
+    .replace(CHAVE_IMOBILIARIA, () => nomeDaImobiliaria(pasta))
     .replace(/\{(?:cliente|empreendimento|unidade|financiamento|taxaMCMV|taxaSBPE|observacao)\}/g, (m) => valores[m])
     .replace(/\n{3,}/g, "\n\n")
     .trim();

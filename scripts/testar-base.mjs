@@ -1585,5 +1585,17 @@ const lider = (n) => play.comando.find((c) => c.nome === n);
 conferir("quadro de comando lista etapas e alertas", lider("Andressa").etapas.includes("5.03") && lider("Calazans").etapas.includes("0.80 (Serra)") && lider("Paulo").alertas.join().includes("0.80"));
 conferir("resumo do WhatsApp usa negrito e o completo traz as fichas", textoWhatsApp(play).includes("*0.01 - Inclusão da pasta* (5d)") && textoCompleto(play).includes("Regra do Gestor:") && !textoCompleto(play).includes("*"));
 
+{
+  const { preencherPasta, nomeDaImobiliaria } = lib("etapas/mensagens");
+  const { mensagemDaPasta } = lib("kanban/pastas");
+  const { regraPadrao } = lib("etapas/regras");
+  const pasta = { id: "i", etapa: "0.01", cliente: "Ana", empreendimento: "Vista", unidade: "101", corretor: "CORDEIRO IMÓVEIS", observacao: "", motivo: "", praca: "", financiamento: "", renda: null, avaliacao: null, historicoImportacoes: [], etapaDesde: "2026-12-01T12:00:00.000Z" };
+  const regra = { ...regraPadrao("0.01"), mensagens: { padrao: "Olá! {imobiliaria}, cadastro de {cliente}. {imobiliária} / {corretor} / { Imobiliaria }" } };
+  const texto = mensagemDaPasta(regra, pasta);
+  conferir("{imobiliaria} e variações saem com o nome da imobiliária, sem chaves", texto.startsWith("Olá! Cordeiro Imóveis, cadastro de Ana. Cordeiro Imóveis / Cordeiro Imóveis / Cordeiro Imóveis") && !/[{}]/.test(texto));
+  conferir("a coluna Imobiliária vale mais que o corretor; sem nenhum, parceiro", nomeDaImobiliaria({ imobiliaria: "MGF Negócios", corretor: "Zé · Outra" }) === "MGF Negócios" && nomeDaImobiliaria({ corretor: "Zé · OUTRA CASA" }) === "Outra Casa" && nomeDaImobiliaria({ corretor: "" }) === "parceiro");
+  conferir("mensagem já salva com a chave crua é preenchida na exibição", preencherPasta("Olá! {imobiliária}, {cliente} ({empreendimento}, {unidade})", pasta) === "Olá! Cordeiro Imóveis, Ana (Vista, 101)");
+}
+
 console.log(falhas ? `${falhas} FALHA(S) de ${total}` : `TUDO OK (${total} verificações)`);
 process.exit(falhas ? 1 : 0);

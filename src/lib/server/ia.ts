@@ -6,7 +6,7 @@ import type { AlertaDeLote } from "@/lib/kanban/loteVolume";
 import { diasUteisEntre } from "@/lib/kanban/diasUteis";
 import { orientacaoProibida, primeiroNome, prometeVirada, retornoEspecifico, situacaoDaEntrada, variante } from "@/lib/kanban/iaCard";
 import { checklistDoCard, type ChecklistDoCard } from "@/lib/kanban/checklist";
-import { cadastroAnalisado, comRodape, semRodape } from "@/lib/etapas/mensagens";
+import { cadastroAnalisado, comRodape, preencherPasta, semRodape } from "@/lib/etapas/mensagens";
 import { dataHoraCurta, type PastaOperacional } from "@/lib/kanban/pastas";
 import { aplicarLigacao } from "@/lib/services/taskRouter";
 import { normalize, semDadosPessoais } from "@/lib/utils/texto";
@@ -234,7 +234,7 @@ export async function gerarComIA(
     // Só quando o alerta de dias parados disparou: a cobrança é por agilidade.
     tempoParado: contexto.tempoParado ?? null,
     historico: pasta.historicoImportacoes.slice(-40).map((h) => ({ quando: dataHoraCurta(h.dataHora), etapa: rotuloDaEtapa(h.etapa), observacao: livre(h.observacao) })),
-    mensagemBase: livre(semRodape(contexto.mensagemBase ?? reserva.mensagem)),
+    mensagemBase: livre(preencherPasta(semRodape(contexto.mensagemBase ?? reserva.mensagem), pasta)),
   };
   try {
     const saida = await chamarGemini(chave, contexto.somenteAcao ? INSTRUCAO + SO_PREPARO : INSTRUCAO, dados);
@@ -250,7 +250,7 @@ export async function gerarComIA(
     const anexados = documentosPendentes.filter((d) => marcados.includes(d.id) || (fichaAnexada && d.nome.startsWith("Ficha da Morar")));
     const mensagem = contexto.somenteAcao
       ? ""
-      : comRodape(aplicarLigacao(montar(saida, documentosPendentes, documentos, pasta.cliente, new Set(anexados.map((d) => d.id)), situacao.tipo === "entrada_nova", soOMotivoAtual), falouPorTelefone), pasta.etapa);
+      : comRodape(preencherPasta(aplicarLigacao(montar(saida, documentosPendentes, documentos, pasta.cliente, new Set(anexados.map((d) => d.id)), situacao.tipo === "entrada_nova", soOMotivoAtual), falouPorTelefone), pasta), pasta.etapa);
     const resumo = listaDeTextos(saida.resumo, 30, 400);
     const texto = paragrafo(saida.orientacao);
     const orientacao = texto ? [texto] : [];

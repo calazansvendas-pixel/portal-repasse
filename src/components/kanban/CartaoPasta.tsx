@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, Copy, Sparkles } from "lucide-react";
 import { Botao } from "@/components/admin/ui";
-import { comRodape, modosDaEtapa } from "@/lib/etapas/mensagens";
+import { comRodape, modosDaEtapa, preencherPasta } from "@/lib/etapas/mensagens";
 import type { Regra } from "@/lib/etapas/regras";
 import type { ChecklistDoCard } from "@/lib/kanban/checklist";
 import { documentosDaPasta } from "@/lib/kanban/documentos";
@@ -141,7 +141,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   // O campo nasce em branco: só a IA (a pedido) o preenche. Sem IA, ou se ela falhar, valem as regras.
   const situacaoAtual = `${modo}|${falou}`;
   const pelasRegras = !daIA && (!iaDisponivel || semResposta === situacaoAtual);
-  const mensagem = daIA ? comRodape(daIA.mensagem, pasta.etapa) : (pelasRegras ? mensagemDaPasta(regra, pasta, { modo, falouPorTelefone: falou, parametros, documentos: documentosDaTela }) : "");
+  const mensagem = daIA ? comRodape(preencherPasta(daIA.mensagem, pasta), pasta.etapa) : (pelasRegras ? mensagemDaPasta(regra, pasta, { modo, falouPorTelefone: falou, parametros, documentos: documentosDaTela }) : "");
   const outraSituacao = !mensagem && !!ia?.mensagem;
   const total = documentos.length;
   const feitos = documentos.filter((d) => baixados.includes(d.id)).length;
@@ -245,7 +245,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
             </p>
             <p>Aguardando até {quando(pasta.aguardandoPrazoEm!)}</p>
             {pasta.aguardandoMotivo && <p className="break-words">Motivo: {pasta.aguardandoMotivo}</p>}
-            {enviada?.etapaDesde === pasta.etapaDesde && <MensagemEnviada titulo={`Mensagem copiada em ${quando(enviada.em)}`} texto={enviada.texto} />}
+            {enviada?.etapaDesde === pasta.etapaDesde && <MensagemEnviada titulo={`Mensagem copiada em ${quando(enviada.em)}`} texto={preencherPasta(enviada.texto, pasta)} />}
             <div className="mt-2 flex flex-wrap gap-2">
               <Botao tom="editar" className="px-3" disabled={salvando} onClick={() => salvar(() => onRetomar(pasta.id))}>
                 Voltar para a fila
@@ -262,7 +262,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
               {feita.porNome || "Sem nome"} em {quando(feita.em)}, na etapa {feita.etapaCodigo}
             </p>
             {feita.resumo && <p className="break-words">O que foi feito: {feita.resumo}</p>}
-            {feita.mensagem && <MensagemEnviada titulo="Mensagem copiada para envio" texto={feita.mensagem} />}
+            {feita.mensagem && <MensagemEnviada titulo="Mensagem copiada para envio" texto={preencherPasta(feita.mensagem, pasta)} />}
             <Botao tom="editar" className="mt-2 px-3" disabled={salvando} onClick={() => salvar(() => onReabrir(pasta.id))}>
               Reabrir para a fila
             </Botao>
@@ -303,7 +303,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
               Da {avanco.de} para {avanco.para} em {quando(avanco.em)}
               {avanco.porNome && `, na planilha importada por ${avanco.porNome}`}
             </p>
-            {enviada && enviada.etapaDesde !== pasta.etapaDesde && <MensagemEnviada titulo={`Mensagem copiada por ${enviada.porNome || "alguém"} na etapa ${enviada.etapaCodigo}`} texto={enviada.texto} />}
+            {enviada && enviada.etapaDesde !== pasta.etapaDesde && <MensagemEnviada titulo={`Mensagem copiada por ${enviada.porNome || "alguém"} na etapa ${enviada.etapaCodigo}`} texto={preencherPasta(enviada.texto, pasta)} />}
           </section>
         )}
 
