@@ -11,7 +11,8 @@ import {
 import { onAuthStateChanged, signOut as firebaseSignOut, type User } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase/client";
-import { EMAIL_DONO, statusDoPerfil } from "@/lib/auth/cargos";
+import { ehEmailDoDono, statusDoPerfil } from "@/lib/auth/cargos";
+import { aoFalharPerfil, aoReceberPerfil, type PerfilLido } from "@/lib/auth/perfilAoVivo";
 import type { UserProfile } from "@/lib/types";
 
 interface AuthContextValue {
@@ -30,8 +31,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  // O perfil guarda de QUEM ele é: enquanto não for do usuário atual, ainda está carregando.
-  const [lido, setLido] = useState<{ uid: string; profile: UserProfile | null } | null>(null);
+  const [lido, setLido] = useState<PerfilLido>(null);
   const [dono, setDono] = useState<{ uid: string; aviso: string | null } | null>(null);
 
   useEffect(() => {
@@ -52,8 +52,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const ref = doc(db, "users", uid);
     const unsubscribe = onSnapshot(
       ref,
-      (snap) => setLido({ uid, profile: snap.exists() ? ({ uid: snap.id, ...snap.data() } as UserProfile) : null }),
-      () => setLido({ uid, profile: null })
+      // Com as mudanças de origem, a confirmação do servidor chega mesmo quando o dado não muda.
+      { includeMetadataChanges: true },
+      (snap) => setLido((anterior) => aoReceberPerfil(anterior, uid, { existe: snap.exists(), doCache: snap.metadata.fromCache, dados: snap.data() })),
+      (erro) => setLido((anterior) => aoFalharPerfil(anterior, uid, erro.code))
     );
     return () => unsubscribe();
   }, [firebaseUser]);
@@ -65,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // o e-mail confirmado). Uma tentativa por sessão.
   const precisaDono =
     perfilCarregado &&
-    firebaseUser!.email?.toLowerCase() === EMAIL_DONO &&
+    ehEmailDoDono(firebaseUser!.email) &&
     !(profile?.cargo === "dono" && statusDoPerfil(profile) === "ativo");
   const donoResolvido = !!firebaseUser && dono?.uid === firebaseUser.uid;
 

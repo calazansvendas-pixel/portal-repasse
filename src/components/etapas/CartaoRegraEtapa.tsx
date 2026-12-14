@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Copy, Plus, RefreshCw, RotateCcw, Save, Trash2 } from "lucide-react";
 import { Botao, Rotulo } from "@/components/admin/ui";
 import { ModalCopiarMensagem } from "@/components/etapas/ModalCopiarMensagem";
-import { CARGOS_REGRA, DESTINOS_ESPECIAIS, ETAPAS_26, etapaDoCatalogo, nomeDoCargoRegra, rotuloDaEtapa, type CargoRegra } from "@/lib/etapas/catalogo";
+import { CARGOS_REGRA, DESTINOS_ESPECIAIS, ETAPAS_26, nomeDoCargoRegra, rotuloDaEtapa, type CargoRegra } from "@/lib/etapas/catalogo";
 import { modosDaEtapa } from "@/lib/etapas/mensagens";
 import { DIAS_ALERTA_PADRAO, LIMITE_VOLUME_PADRAO, MENSAGEM_CONFLITO, ORIGEM_SUGERIDA, cardNoMesmoEscopo, chaveNome, ehGeral, etapaParaRevisar, gatilhos, migrarGatilhos, mensagemDuplicado, montarPainel, restaurarSalvo, rotuloDoCard, slaDaRegra, type DadosRegra, type Regra } from "@/lib/etapas/regras";
+import { useAvisoDeSaida } from "@/lib/hooks/useAvisoDeSaida";
 import type { Colaborador, ResultadoSalvar } from "@/lib/hooks/useRegrasEtapas";
 import { avisar } from "@/lib/store/avisos";
 import { formatDateTimeBR } from "@/lib/utils/dates";
@@ -41,7 +42,6 @@ const comAtual = (opcoes: string[], atual: string) =>
   atual && !opcoes.some((o) => chaveNome(o) === chaveNome(atual)) ? [...opcoes, atual] : opcoes;
 
 export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, pracas, produtos, onSalvar, onRemover, onRecarregar, aberto, onAlternar }: Props) {
-  const etapa = etapaDoCatalogo(regra.codigo)!;
   const modos = modosDaEtapa(regra.codigo);
   // `base` é a versão gravada sobre a qual o rascunho foi escrito; `regra` é a última que chegou.
   const [base, setBase] = useState(regra);
@@ -90,16 +90,7 @@ export function CartaoRegraEtapa({ regra, cards, onNovoCard, colaboradores, prac
     setConflito(null);
   }, [regra, chegouMaisNova, alterado, ocupado]);
 
-  // Fechar ou recarregar a aba com texto não salvo pede confirmação do navegador.
-  useEffect(() => {
-    if (!alterado) return;
-    const confirmarSaida = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", confirmarSaida);
-    return () => window.removeEventListener("beforeunload", confirmarSaida);
-  }, [alterado]);
+  useAvisoDeSaida(alterado);
 
   async function salvar() {
     setOcupado(true);

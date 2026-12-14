@@ -14,6 +14,8 @@ import { respostaDeErro } from "@/lib/server/usuarios";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// Planilha grande leva mais que o limite padrão da Vercel.
+export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
   try {

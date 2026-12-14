@@ -1,7 +1,7 @@
 // A pasta operacional (um card do Kanban): alertas, instrução, resumo no tempo e mensagem.
 // Módulo puro: usado pela tela, pelo servidor e pelos testes.
-import { etapaDoCatalogo, rotuloDaEtapa } from "@/lib/etapas/catalogo";
-import { gatilhos, migrarGatilhos, regraPadrao, slaDaRegra } from "@/lib/etapas/regras";
+import { rotuloDaEtapa } from "@/lib/etapas/catalogo";
+import { gatilhos, regraPadrao, slaDaRegra } from "@/lib/etapas/regras";
 import { MENSAGENS_CONFERIDAS, mensagensSugeridas } from "@/lib/etapas/mensagens";
 import type { Regra } from "@/lib/etapas/regras";
 import { diasUteisEntre } from "@/lib/kanban/diasUteis";

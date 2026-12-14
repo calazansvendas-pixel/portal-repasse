@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, Copy, Sparkles } from "lucide-react";
 import { Botao } from "@/components/admin/ui";
 import { modosDaEtapa } from "@/lib/etapas/mensagens";
@@ -64,6 +64,9 @@ function Recolhivel({ titulo, children }: { titulo: string; children: ReactNode 
 export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feriados, parametrosProntos, iaDisponivel, onBaixar, onGerarIA, onCopiar, onAdicionarNota, onAguardar, onRetomar, onAdicionarItem, onRemoverItem }: Props) {
   const modos = modosDaEtapa(pasta.etapa);
   const [baixados, setBaixados] = useState<string[]>(pasta.checklist?.documentos ?? []);
+  // Documento marcado por outra pessoa aparece quando o quadro é relido.
+  const gravados = JSON.stringify(pasta.checklist?.documentos ?? []);
+  useEffect(() => setBaixados(JSON.parse(gravados)), [gravados]);
   // O que a IA já preparou para o conteúdo atual da pasta.
   const salva = pasta.iaMeta?.hash === hashConteudo(pasta) ? pasta.iaMeta : null;
   const [falou, setFalou] = useState(salva?.falouPorTelefone ?? false);

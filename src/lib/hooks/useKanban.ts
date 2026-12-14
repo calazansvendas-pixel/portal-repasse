@@ -23,6 +23,9 @@ export interface DadosKanban {
   estadosLote: Record<string, EstadoDoAlerta>;
 }
 
+/** Voltar ao app antes disso não relê o quadro: poupa leituras do banco. */
+const INTERVALO_DE_RELEITURA_MS = 30_000;
+
 const mensagemDe = (e: unknown) => (e instanceof Error ? e.message : "Não foi possível concluir.");
 
 /** Chamada autenticada às rotas /api/kanban. */
@@ -96,10 +99,16 @@ export function useKanban() {
   const [dados, setDados] = useState<DadosKanban | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const jaCarregou = useRef(false);
+  const lidoEm = useRef(0);
+  const pedido = useRef(0);
 
   const recarregar = useCallback(async () => {
+    const meu = ++pedido.current;
     try {
       const json: DadosKanban = await chamar("", "GET");
+      // Uma resposta antiga que chega depois não sobrescreve a mais nova.
+      if (meu !== pedido.current) return;
+      lidoEm.current = Date.now();
       sincronizarEtapas(json.regras, json.pastas.map((p) => p.etapa));
       setDados(json);
       setErro(null);
@@ -112,6 +121,26 @@ export function useKanban() {
 
   useEffect(() => {
     if (firebaseUser) recarregar();
+  }, [firebaseUser, recarregar]);
+
+  // O celular deixa o app aberto de um dia para o outro: ao voltar, relê o quadro.
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let relendo = false;
+    const voltar = async () => {
+      if (relendo || document.visibilityState !== "visible" || Date.now() - lidoEm.current < INTERVALO_DE_RELEITURA_MS) return;
+      relendo = true;
+      await recarregar();
+      relendo = false;
+    };
+    document.addEventListener("visibilitychange", voltar);
+    window.addEventListener("focus", voltar);
+    window.addEventListener("online", voltar);
+    return () => {
+      document.removeEventListener("visibilitychange", voltar);
+      window.removeEventListener("focus", voltar);
+      window.removeEventListener("online", voltar);
+    };
   }, [firebaseUser, recarregar]);
 
   // Retoma, uma vez por abertura, o que a importação marcou e ainda não foi preparado.

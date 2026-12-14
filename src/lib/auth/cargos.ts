@@ -80,8 +80,13 @@ export const MENSAGEM_STATUS: Record<Exclude<StatusConta, "ativo">, { titulo: st
   },
 };
 
-/** E-mail do Dono do aplicativo (provisionado no primeiro acesso com e-mail confirmado). */
-export const EMAIL_DONO = "calazansvendas@gmail.com";
+/**
+ * E-mail do Dono do aplicativo (provisionado no primeiro acesso com e-mail confirmado). Vem do
+ * ambiente, para não ficar no repositório: NEXT_PUBLIC_OWNER_EMAIL vale na tela e no servidor.
+ */
+export const EMAIL_DONO = (process.env.NEXT_PUBLIC_OWNER_EMAIL || process.env.OWNER_EMAIL || "").trim().toLowerCase();
+/** Sem a variável configurada ninguém é o Dono por e-mail, nem uma conta de e-mail vazio. */
+export const ehEmailDoDono = (email: string | null | undefined) => !!EMAIL_DONO && email?.toLowerCase() === EMAIL_DONO;
 export const NOME_DONO = "Rafael Calazans";
 
 /**
@@ -93,7 +98,7 @@ export function contaLiberada(
   login: { email?: string; email_verified?: boolean }
 ): boolean {
   if (!perfil?.role || perfil.ativo !== true) return false;
-  const dono = login.email_verified === true && login.email?.toLowerCase() === EMAIL_DONO;
+  const dono = login.email_verified === true && ehEmailDoDono(login.email);
   return dono || statusDoPerfil(perfil) === "ativo";
 }
 
@@ -101,7 +106,7 @@ export function contaLiberada(
 const ACUMULADOS_DO_DONO: CargoId[] = ["administrador", "gerente_vendas_externo"];
 
 export function cargosAcumulados(p: { cargo?: string | null; email?: string | null }): CargoId[] {
-  return p.cargo === "dono" && p.email?.toLowerCase() === EMAIL_DONO ? ACUMULADOS_DO_DONO : [];
+  return p.cargo === "dono" && ehEmailDoDono(p.email) ? ACUMULADOS_DO_DONO : [];
 }
 
 /** Cargo exibido, incluindo os acumulados: "Dono · Administrador · Gerente de Vendas Externo". */
@@ -147,7 +152,7 @@ export function padraoDoCargo(cargo: CargoId): MapaPermissoes {
  * do Dono) têm acesso total, sempre: vence qualquer valor gravado no perfil ou no padrão do cargo.
  */
 export function ehGestao(p: { cargo?: string | null; role?: Role | null; email?: string | null }): boolean {
-  if (p.email?.toLowerCase() === EMAIL_DONO) return true;
+  if (ehEmailDoDono(p.email)) return true;
   return ehCargo(p.cargo) ? roleDoCargo(p.cargo) === "gerencia" : p.role === "gerencia";
 }
 
@@ -179,7 +184,7 @@ export function temPermissao(
 
 /** O que é só de Dono e Administrador (Gerência e Diretoria não bastam): apagar card com anotações e cuidar dos feriados. */
 export function ehDonoOuAdministrador(p: { cargo?: string | null; email?: string | null } | null | undefined): boolean {
-  return p?.cargo === "dono" || p?.cargo === "administrador" || p?.email?.toLowerCase() === EMAIL_DONO;
+  return p?.cargo === "dono" || p?.cargo === "administrador" || ehEmailDoDono(p?.email);
 }
 
 export const podeApagarCardComNotas = ehDonoOuAdministrador;

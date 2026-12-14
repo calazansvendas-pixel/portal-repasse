@@ -11,7 +11,6 @@ import { cita } from "@/lib/kanban/exigencias";
 import { FORMATO_DA_ACAO, TENTATIVAS_IA, decidirIA, hashConteudo, modoAutomatico, type IaMeta } from "@/lib/kanban/iaCard";
 import { COLECAO_PASTAS, alertaDeDias, distribuir, estadoDaMensagem, mensagemDaPasta, resumoDaLinhaDoTempo, type PastaOperacional } from "@/lib/kanban/pastas";
 import { DOC_PARAMETROS, lerParametros } from "@/lib/parametros";
-import type { Autor } from "@/lib/server/auditoria";
 import { listarEmpreendimentos } from "@/lib/server/empreendimentos";
 import { listarRegras } from "@/lib/server/etapas";
 import { gerarComIA, gerarTextoDoLote, type TextoDaPasta } from "@/lib/server/ia";
@@ -149,7 +148,6 @@ export interface ResultadoDaFila {
 export async function processarFila(
   db: Firestore,
   ids: string[],
-  autor: Autor,
   gerar: typeof gerarComIA = gerarComIA,
   agora = () => new Date()
 ): Promise<ResultadoDaFila> {

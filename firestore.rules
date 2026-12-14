@@ -57,13 +57,42 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // --- configuracoes: ajustes operacionais (ex.: mapeamento de praças). Leitura para
-    // qualquer usuário ativo — os cards/Dossiê de qualquer papel precisam resolver o
-    // responsável da cidade; escrita exige "editarParametros". O padrão de permissões por cargo
-    // só é gravado pela API — senão quem edita parâmetros poderia se dar mais acesso. ---
+    // Parâmetros comerciais: só os campos conhecidos, números não negativos e textos curtos. Vale o
+    // que a gravação muda, para um campo antigo no documento não travar a tela.
+    function parametrosValidos(mudados) {
+      let d = request.resource.data;
+      return mudados.hasOnly([
+          'taxaAssinaturaMCMV', 'taxaAssinaturaSBPE', 'prazoDepositoCaixaDias', 'percentualDemandaMinima',
+          'alertaRegra30Dias', 'permanenciaConcluidoDias', 'salarioMinimoVigente', 'faixa3RendaMin',
+          'faixa3RendaMax', 'faixa3TetoImovel', 'subsidioFaixa2Maximo', 'atualizadoEm', 'atualizadoPorNome'])
+        && numero(d, 'taxaAssinaturaMCMV') && numero(d, 'taxaAssinaturaSBPE')
+        && numero(d, 'prazoDepositoCaixaDias') && numero(d, 'percentualDemandaMinima')
+        && numero(d, 'alertaRegra30Dias') && numero(d, 'permanenciaConcluidoDias')
+        && numero(d, 'salarioMinimoVigente') && numero(d, 'faixa3RendaMin')
+        && numero(d, 'faixa3RendaMax') && numero(d, 'faixa3TetoImovel')
+        && numero(d, 'subsidioFaixa2Maximo')
+        && texto(d, 'atualizadoEm', 40) && texto(d, 'atualizadoPorNome', 200);
+    }
+
+    function numero(d, campo) {
+      return !(campo in d) || (d[campo] is number && d[campo] >= 0 && d[campo] <= 1000000000);
+    }
+
+    function texto(d, campo, maximo) {
+      return !(campo in d) || (d[campo] is string && d[campo].size() <= maximo);
+    }
+
+    // --- configuracoes: leitura para qualquer usuário ativo. O navegador só grava
+    // "parametrosComerciais", com "editarParametros"; os demais documentos (como o padrão de
+    // permissões por cargo) só pela API. As regras das etapas (SLA, gatilhos, etapas novas) ficam em
+    // "configuracoes_etapas", que não tem regra aqui: o navegador não lê nem grava. ---
     match /configuracoes/{docId} {
       allow read: if logado() && perfilAtivo();
-      allow write: if docId != 'permissoesCargos' && temPermissao('editarParametros');
+      allow create: if docId == 'parametrosComerciais' && temPermissao('editarParametros')
+        && parametrosValidos(request.resource.data.keys());
+      allow update: if docId == 'parametrosComerciais' && temPermissao('editarParametros')
+        && parametrosValidos(request.resource.data.diff(resource.data).affectedKeys());
+      allow delete: if false;
     }
 
     // --- organograma_etapas e checklists_clientes: só as rotas de API (Admin SDK) leem e gravam.

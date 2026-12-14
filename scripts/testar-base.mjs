@@ -8,6 +8,8 @@ const raiz = path.resolve(import.meta.dirname, "..");
 const require = createRequire(path.join(raiz, "package.json"));
 const ts = require("typescript");
 const cache = new Map();
+// O e-mail do Dono vem do ambiente: nos testes, um fictício.
+process.env.NEXT_PUBLIC_OWNER_EMAIL = "dono@exemplo.test";
 
 /** Carrega um módulo TypeScript de src/, resolvendo os caminhos "@/" e relativos. */
 function carregar(arquivo) {
@@ -867,7 +869,7 @@ const falsa = async (p, regra, falou, reserva) => {
 };
 const fila1 = await importarIA([um, dois, encerrada], 1);
 conferir("importação marca só quem está na fila ativa", fila1.length === 2 && !!cardIA(um).iaPendente && !cardIA(encerrada).iaPendente);
-const preparo1 = await processarFila(comIA, fila1, autor, falsa);
+const preparo1 = await processarFila(comIA, fila1, falsa);
 const feito = cardIA(um);
 conferir("card processado chega pronto", preparo1.preparadas === 2 && !feito.mensagemSugeridaIA && !!feito.iaMeta && feito.orientacaoIA[0] === "Conferir a DARF." && !feito.iaPendente);
 conferir("item específico entra só no card, sem repetir o padrão da etapa", feito.documentosEspecificos.map((i) => i.texto).join() === "Carta de Concessão" && documentosDaPasta(feito).filter((d) => /fgts/i.test(d.texto)).length === 1);
@@ -896,13 +898,13 @@ conferir("forçar ou anotar algo gera de novo", chamadas === 2);
 const caida = async (p, regra, falou, reserva) => ({ ...reserva, origem: "regras" });
 const tres = { ...um, cliente: "Ia Tres" };
 const fila5 = await importarIA([tres], 5);
-for (let i = 0; i < 3; i++) await processarFila(comIA, fila5, autor, caida);
+for (let i = 0; i < 3; i++) await processarFila(comIA, fila5, caida);
 conferir("IA fora do ar não trava: após 3 falhas fica com as regras", !cardIA(tres).iaPendente && cardIA(tres).iaFalhou && !cardIA(tres).mensagemSugeridaIA && (await importarIA([tres], 6)).length === 1);
-const cheia = await processarFila(comIA, [idDaPasta(tres)], autor, async (p, r, f, reserva) => ({ ...reserva, origem: "regras", limite: true }));
+const cheia = await processarFila(comIA, [idDaPasta(tres)], async (p, r, f, reserva) => ({ ...reserva, origem: "regras", limite: true }));
 conferir("limite de chamadas mantém o card na fila sem contar tentativa", cheia.limite && cheia.repetir.length === 1 && cardIA(tres).iaPendente.tentativas === 0);
 
 const lote7 = await importarPastas(comIA, [{ ...dois, observacao: "Apresentar certidão negativa" }], "ia7.xlsx", autor, "2026-12-07T12:00:00.000Z");
-await processarFila(comIA, lote7.pendentesIA, autor, async (p, r, f, reserva) => ({ ...reserva, mensagem: "nova", origem: "ia", documentos: ["Laudo médico"] }));
+await processarFila(comIA, lote7.pendentesIA, async (p, r, f, reserva) => ({ ...reserva, mensagem: "nova", origem: "ia", documentos: ["Laudo médico"] }));
 await excluirLote(comIA, lote7.importId, autor);
 conferir("excluir a planilha retira os itens que a IA criou por causa dela", !documentosDaPasta(cardIA(dois)).some((d) => d.texto === "Laudo médico"));
 
@@ -983,11 +985,11 @@ const volta = bancoDaFila();
 const linha = { ...base, cliente: "Vai e Volta", etapa: "1.17", observacao: "Apresentar DARF", motivo: "", dataEtapa: null };
 const lido = () => volta.docs.get(`pastas_operacionais/${idDaPasta(linha)}`);
 await importarPastas(volta, [linha], "v1.xlsx", autor, "2026-12-01T12:00:00.000Z");
-await processarFila(volta, [idDaPasta(linha)], autor, async (p, rg, f, reserva) => ({ ...reserva, mensagem: "antiga", origem: "ia" }));
+await processarFila(volta, [idDaPasta(linha)], async (p, rg, f, reserva) => ({ ...reserva, mensagem: "antiga", origem: "ia" }));
 await importarPastas(volta, [{ ...linha, etapa: "3.99" }], "v2.xlsx", autor, "2026-12-02T12:00:00.000Z");
 const v3 = await importarPastas(volta, [linha], "v3.xlsx", autor, "2026-12-03T12:00:00.000Z");
 let chamou = 0;
-await processarFila(volta, v3.pendentesIA, autor, async (p, rg, f, reserva) => (chamou++, { ...reserva, mensagem: "nova", origem: "ia" }));
+await processarFila(volta, v3.pendentesIA, async (p, rg, f, reserva) => (chamou++, { ...reserva, mensagem: "nova", origem: "ia" }));
 conferir("voltar com o mesmo texto gera de novo, sem a mensagem antiga", v3.pendentesIA.length === 1 && chamou === 1 && !lido().mensagemSugeridaIA && !!lido().iaMeta);
 }
 
@@ -1095,7 +1097,7 @@ const caminho = `pastas_operacionais/${idDaPasta(linha)}`;
 const lido = () => ({ ...db.docs.get(caminho), id: idDaPasta(linha) });
 const feito = await importarPastas(db, [linha], "s.xlsx", gestor, "2026-12-13T12:00:00.000Z");
 saida = { orientacao: ["Oi, Paulo! Dá uma olhada no cadastro antes de falar com o corretor."], resumo: ["Pasta incluída."], documentos: [], abertura: "Olá! x", topicos: [], fechamento: "x?" };
-await processarFila(db, feito.pendentesIA, gestor);
+await processarFila(db, feito.pendentesIA);
 conferir("na importação o card ganha a Ação a seguir e nasce sem mensagem", !lido().mensagemSugeridaIA && lido().orientacaoIA.length === 1 && !!lido().iaMeta && !lido().iaPendente);
 conferir("o pedido da importação manda não escrever mensagem", corpo.systemInstruction.parts[0].text.includes("NÃO escreva mensagem ao corretor"));
 
@@ -1263,7 +1265,7 @@ const texto = mensagemDoLote(alerta, new Date("2026-12-07T12:00:00.000Z"));
 conferir("a mensagem lista os 7 clientes", [1, 2, 3, 4, 5, 6, 7].every((i) => texto.includes(`Cliente Volume ${i} — Pasta nº ${900 + i}`)));
 
 let chamadas = 0;
-await processarFila(db, sete.pendentesIA.slice(0, 6), gestor, async (p, r, f, reserva) => (chamadas++, { ...reserva, origem: "ia" }));
+await processarFila(db, sete.pendentesIA.slice(0, 6), async (p, r, f, reserva) => (chamadas++, { ...reserva, origem: "ia" }));
 conferir("a importação não gasta IA em pasta de lote", chamadas === 0);
 
 conferir("a mensagem nasce em branco", !(await lerEstados(db))["0.99"]?.mensagem);
@@ -1381,7 +1383,7 @@ const feito = await importarPastas(b, [linha], "b.xlsx", gestor, em("03"));
 let q = await quadro(b, em("05"));
 conferir("entra silenciosa, mas fica no banco", q.individuais.length === 0 && q.silenciosas === 1 && (await listarPastas(b)).length === 1);
 let chamadas = 0;
-await processarFila(b, feito.pendentesIA, gestor, async (p, r, f, reserva) => (chamadas++, { ...reserva, origem: "ia" }), () => new Date(em("03")));
+await processarFila(b, feito.pendentesIA, async (p, r, f, reserva) => (chamadas++, { ...reserva, origem: "ia" }), () => new Date(em("03")));
 conferir("e não gasta IA sem card", chamadas === 0);
 await rodar(b, em("06"));
 q = await quadro(b, em("06"));
@@ -1416,6 +1418,45 @@ await importarPastas(w, [linha], "w.xlsx", gestor, em("03"));
 const [pw] = await listarPastas(w);
 await colocarEmAguardando(w, pw.id, "Cobrei", gestor, em("03"));
 conferir("a espera usa o SLA do card", gravada(w).aguardandoPrazoEm === prazoDeEspera("0.07", em("03"), undefined, { codigo: "0.07", slaDiasUteis: 8 }).prazoEm && gravada(w).aguardandoPrazoEm > prazoDeEspera("0.07", em("03")).prazoEm);
+}
+
+// Auditoria do celular: sessão, e-mail do Dono e saída com alterações não salvas.
+{
+  const { aoReceberPerfil, aoFalharPerfil } = lib("auth/perfilAoVivo");
+  const bom = aoReceberPerfil(null, "u1", { existe: true, doCache: false, dados: { nome: "Ana", ativo: true } });
+  conferir("perfil lido do servidor", bom.profile.uid === "u1" && bom.profile.nome === "Ana");
+  conferir("cache vazio sem sinal não derruba o perfil", aoReceberPerfil(bom, "u1", { existe: false, doCache: true }) === bom);
+  conferir("cache vazio antes da primeira resposta continua carregando", aoReceberPerfil(null, "u1", { existe: false, doCache: true }) === null);
+  conferir("o servidor dizendo que não há perfil vale", aoReceberPerfil(bom, "u1", { existe: false, doCache: false }).profile === null);
+  conferir("resposta igual não redesenha", aoReceberPerfil(bom, "u1", { existe: true, doCache: true, dados: { nome: "Ana", ativo: true } }) === bom);
+  conferir("falha de rede mantém o perfil", aoFalharPerfil(bom, "u1", "unavailable") === bom);
+  conferir("acesso negado não mantém", aoFalharPerfil(bom, "u1", "permission-denied").profile === null);
+  conferir("nem o perfil de outra pessoa", aoFalharPerfil(bom, "u2", "unavailable").profile === null);
+
+  const cargos = lib("auth/cargos");
+  conferir("o Dono é o do ambiente", cargos.ehEmailDoDono("DONO@exemplo.test") && !cargos.ehEmailDoDono("outra@exemplo.test"));
+  const arquivo = path.join(raiz, "src/lib/auth/cargos.ts");
+  const guardado = cache.get(arquivo);
+  cache.delete(arquivo);
+  delete process.env.NEXT_PUBLIC_OWNER_EMAIL;
+  delete process.env.OWNER_EMAIL;
+  const semVariavel = lib("auth/cargos");
+  conferir("sem a variável ninguém é Dono, nem e-mail vazio", !semVariavel.ehEmailDoDono("") && !semVariavel.ehGestao({ email: "", role: "assistente" }) && !semVariavel.ehDonoOuAdministrador({ email: "" }));
+  cache.set(arquivo, guardado);
+  process.env.NEXT_PUBLIC_OWNER_EMAIL = "dono@exemplo.test";
+
+  const { trocaDeTela } = lib("hooks/useAvisoDeSaida");
+  const clique = { button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false };
+  const aqui = "http://localhost:3000/painel-administrador/26-etapas";
+  const link = (href, extra = {}) => ({ href, target: "", download: false, ...extra });
+  conferir("menu interno pede confirmação", trocaDeTela(clique, link("/fila-kanban"), aqui));
+  conferir(
+    "nova aba, mesma tela e outro site não pedem",
+    !trocaDeTela({ ...clique, ctrlKey: true }, link("/fila-kanban"), aqui) &&
+      !trocaDeTela(clique, link("/fila-kanban", { target: "_blank" }), aqui) &&
+      !trocaDeTela(clique, link(aqui + "#x"), aqui) &&
+      !trocaDeTela(clique, link("https://exemplo.test/x"), aqui)
+  );
 }
 
 console.log(falhas ? `${falhas} FALHA(S) de ${total}` : `TUDO OK (${total} verificações)`);

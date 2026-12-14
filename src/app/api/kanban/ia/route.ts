@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
     const ids = Array.isArray(corpo?.ids) ? corpo.ids.filter((x): x is string => typeof x === "string" && /^[a-f0-9]{40}$/.test(x)).slice(0, 6) : [];
     if (!ids.length) return NextResponse.json({ erro: "Nenhuma pasta para preparar." }, { status: 400 });
     if (!iaConfigurada()) return NextResponse.json({ preparadas: 0, repetir: [], limite: false });
-    return NextResponse.json(await processarFila(getAdminDb(), ids, auth));
+    return NextResponse.json(await processarFila(getAdminDb(), ids));
   } catch (error) {
     return respostaDeErro("kanban/ia/POST", error);
   }

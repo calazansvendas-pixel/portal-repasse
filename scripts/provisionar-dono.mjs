@@ -13,8 +13,8 @@ import { getFirestore } from "firebase-admin/firestore";
 
 config({ path: ".env.local" });
 
-// Mantenha em sincronia com EMAIL_DONO / NOME_DONO em src/lib/auth/cargos.ts.
-const EMAIL = "calazansvendas@gmail.com";
+// O mesmo e-mail de NEXT_PUBLIC_OWNER_EMAIL; o nome, o de NOME_DONO em src/lib/auth/cargos.ts.
+const EMAIL = (process.env.OWNER_EMAIL || process.env.NEXT_PUBLIC_OWNER_EMAIL || "").trim().toLowerCase();
 const NOME = "Rafael Calazans";
 const aplicar = process.argv.includes("--apply");
 
@@ -23,6 +23,11 @@ const clientEmail = process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
 const privateKey = process.env.FIREBASE_ADMIN_PRIVATE_KEY?.replace(/\\n/g, "\n");
 if (!projectId || !clientEmail || !privateKey) {
   console.error("Faltam credenciais do Admin SDK em .env.local. Veja .env.local.example.");
+  process.exit(1);
+}
+
+if (!EMAIL) {
+  console.error("Falta OWNER_EMAIL em .env.local. Veja .env.local.example.");
   process.exit(1);
 }
 

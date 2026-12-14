@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase/admin";
-import { EMAIL_DONO, NOME_DONO, calcularPermissoes } from "@/lib/auth/cargos";
+import { EMAIL_DONO, NOME_DONO, calcularPermissoes, ehEmailDoDono } from "@/lib/auth/cargos";
 import { calcularMenus } from "@/lib/auth/menus";
 import { respostaDeErro } from "@/lib/server/usuarios";
 
@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
     const token = cabecalho.startsWith("Bearer ") ? cabecalho.slice(7) : "";
     const decoded = token ? await getAdminAuth().verifyIdToken(token).catch(() => null) : null;
     if (!decoded) return NextResponse.json({ erro: "Sessão inválida ou expirada." }, { status: 401 });
-    if (decoded.email?.toLowerCase() !== EMAIL_DONO) {
+    if (!ehEmailDoDono(decoded.email)) {
       return NextResponse.json({ erro: "Sem permissão." }, { status: 403 });
     }
     if (decoded.email_verified !== true) {
