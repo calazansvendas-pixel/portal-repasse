@@ -436,7 +436,8 @@ const docs = documentosDaPasta(card({ etapa: "0.07", observacao: "Ok", historico
 conferir("documento pedido numa planilha antiga continua no checklist", docs.length === DOCUMENTOS_BASICOS.length + 1 && docs.at(-1).daObservacao === true);
 const semPendencia = documentosDaPasta(card({ etapa: "5.03", observacao: "", historicoImportacoes: [] }));
 conferir("a partir da 2.00 sem pendência, a lista básica vem toda baixada", semPendencia.length === DOCUMENTOS_BASICOS.length && semPendencia.every((d) => d.baixadoAuto));
-conferir("antes da 2.00, etapa sem lista continua sem ela", documentosDaPasta(card({ etapa: "0.99", observacao: "", historicoImportacoes: [] })).length === 0);
+conferir("a 0.99 traz a lista básica em aberto", documentosDaPasta(card({ etapa: "0.99", observacao: "", historicoImportacoes: [] })).filter((d) => !d.baixadoAuto).length === DOCUMENTOS_BASICOS.length);
+conferir("antes da 2.00, etapa fora da relação continua sem a lista", documentosDaPasta(card({ etapa: "0.15", observacao: "", historicoImportacoes: [] })).length === 0);
 conferir("checklist sem frases instrucionais", ETAPAS_26.every((e) => e.passos.every((p) => !/^se |ligar|gatilho|alerta/i.test(p))));
 conferir("mensagem do card não cita empreendimento nem unidade", !/Vista dos Colibris|unidade 301/.test(mensagemDaPasta(regraPadrao("2.05"), card())));
 

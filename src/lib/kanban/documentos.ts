@@ -41,7 +41,7 @@ export const DOCUMENTOS_BASICOS: Documento[] = [
 ];
 
 /** Etapas de análise e conferência documental, onde a lista básica aparece. */
-export const ETAPAS_COM_DOCUMENTOS = ["0.01", "0.04", "0.07", "0.80", "1.17", "3.10", "3.11", "5.04"];
+export const ETAPAS_COM_DOCUMENTOS = ["0.01", "0.04", "0.07", "0.80", "0.99", "1.17", "3.10", "3.11", "5.04"];
 
 // Onde começa o nome de um documento.
 const CABECAS = /^(comprovantes?|certidao|certidoes|declaracao|declaracoes|extratos?|averbacao|termo|recibo|guia|procuracao|darf|holerites?|contracheques?|decore|laudo|irpf|cartas?|informe|cnis)$/;
