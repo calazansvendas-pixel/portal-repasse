@@ -17,10 +17,18 @@ export function Resultado({ resumo, onOutra }: { resumo: ResumoImportacao; onOut
         </p>
         <Numeros
           itens={[
-            ["Pastas processadas", resumo.novas + resumo.atualizadas],
-            ["Novas", resumo.novas],
+            ["Cards criados", resumo.novas],
+            ["Cards atualizados", resumo.atualizadas],
             ["Mudaram de etapa", resumo.mudaramDeEtapa],
             ["Mesma etapa", resumo.atualizadas - resumo.mudaramDeEtapa],
+          ]}
+        />
+        <Numeros
+          itens={[
+            ["Abas lidas", resumo.abasLidas || 1],
+            ["Linhas brutas", resumo.linhasBrutas],
+            ["Pastas únicas consolidadas", resumo.pastasUnicas],
+            ["Repetidas entre abas, unificadas", resumo.repetidasEntreAbas],
           ]}
         />
         <p className="text-xs text-ink-secondary dark:text-white/70">

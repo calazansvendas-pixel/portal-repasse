@@ -1,6 +1,6 @@
 // Lê a planilha no navegador: o arquivo em si não sai do computador, só as linhas reconhecidas.
 // O formato é decidido pelos primeiros bytes, não pela extensão: o ".xls" do CRM é texto.
-import { lerMatriz, type Leitura } from "@/lib/kanban/planilha";
+import { lerMatriz, lerPlanilha, unificarLeitura, type Leitura } from "@/lib/kanban/planilha";
 
 export const EXTENSOES_ACEITAS = [".xlsx", ".xls", ".csv", ".tsv"];
 const SEM_COLUNAS = "Não encontrei as colunas de Etapa/Fase e Cliente/Proponente nas primeiras linhas da planilha.";
@@ -46,7 +46,7 @@ function lerTexto(texto: string): Leitura | null {
     const leitura = lerMatriz(lerDelimitado(texto, separador));
     if (leitura && leitura.reconhecidas.length > (melhor?.reconhecidas.length ?? 0)) melhor = leitura;
   }
-  return melhor;
+  return melhor && unificarLeitura(melhor);
 }
 
 export async function lerArquivo(arquivo: Pick<File, "name" | "arrayBuffer">): Promise<Leitura> {
@@ -67,9 +67,11 @@ export async function lerArquivo(arquivo: Pick<File, "name" | "arrayBuffer">): P
 
   const XLSX = await import("xlsx");
   const livro = marcacao ? XLSX.read(texto, { type: "string", raw: true }) : XLSX.read(bytes, { type: "array", cellDates: true });
-  for (const aba of livro.SheetNames) {
-    const leitura = lerMatriz(XLSX.utils.sheet_to_json<unknown[]>(livro.Sheets[aba], { header: 1, raw: true, defval: "" }));
-    if (leitura) return leitura;
-  }
+  // Todas as abas entram (inclusive as vazias, que aparecem com 0 linhas) e a mesma pasta em várias
+  // abas vira uma só.
+  const leitura = lerPlanilha(
+    livro.SheetNames.map((nome) => ({ nome, matriz: XLSX.utils.sheet_to_json<unknown[]>(livro.Sheets[nome], { header: 1, raw: true, defval: "" }) }))
+  );
+  if (leitura) return leitura;
   throw new Error(SEM_COLUNAS);
 }

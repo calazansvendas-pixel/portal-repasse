@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronLeft, ChevronRight, FileUp, KanbanSquare, ListChecks, ShieldCheck } from "lucide-react";
+import { BarChart3, ChevronLeft, ChevronRight, FileUp, KanbanSquare, ListChecks, ShieldCheck } from "lucide-react";
 import { nomeDoCargo } from "@/lib/auth/cargos";
 import { menuDaRota, menusVisiveis, type MenuId } from "@/lib/auth/menus";
 import type { UserProfile } from "@/lib/types";
@@ -18,6 +18,7 @@ const ICONES: Record<MenuId, typeof ShieldCheck> = {
   painel_etapas: ListChecks,
   fila_kanban: KanbanSquare,
   importar_planilha: FileUp,
+  relatorios: BarChart3,
 };
 
 export function Sidebar({ profile }: { profile: UserProfile }) {

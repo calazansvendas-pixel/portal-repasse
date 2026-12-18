@@ -29,16 +29,32 @@ export interface LinhaImportada {
   dataInclusao: string | null;
   /** Quando entrou na etapa atual (AAAA-MM-DD): conta o SLA. */
   dataEtapa: string | null;
+  /** Abas da planilha em que a pasta apareceu, na ordem do arquivo. Ausente em CSV. */
+  abasPresentes?: string[];
+  /** "Data histórico" da linha: só desempata a consolidação entre abas e nunca é gravada. */
+  dataHistorico?: string | null;
+}
+
+/** O que cada aba trouxe. Aba vazia (ou sem as colunas) entra com 0 linhas. */
+export interface ResumoDaAba {
+  nome: string;
+  /** Linhas aproveitadas, antes de juntar as pastas repetidas. */
+  linhas: number;
 }
 
 export interface Leitura {
+  /** Uma por pasta: as repetidas entre abas já estão consolidadas (ver `consolidarLinhas`). */
   linhas: LinhaImportada[];
-  /** Linhas com conteúdo que ficaram de fora, com o motivo. */
-  ignoradas: { linha: number; motivo: string }[];
+  /** Linhas com conteúdo que ficaram de fora, com o motivo (e a aba, se o arquivo tem várias). */
+  ignoradas: { linha: number; motivo: string; aba?: string }[];
   /** Colunas usadas: o campo do portal e o título que veio na planilha. */
   reconhecidas: { campo: string; titulo: string }[];
   /** Colunas opcionais que não foram encontradas. */
   ausentes: string[];
+  /** Todas as abas do arquivo; vazio em CSV/TSV. */
+  abas: ResumoDaAba[];
+  /** Linhas aproveitadas somando todas as abas, antes da consolidação. */
+  linhasBrutas: number;
 }
 
 type Coluna =
@@ -52,6 +68,7 @@ type Coluna =
   | "imobiliaria"
   | "praca"
   | "dataEtapa"
+  | "dataHistorico"
   | "inclusao"
   | "financiamento"
   | "renda"
@@ -71,6 +88,7 @@ const EXATOS: Record<Coluna, string[]> = {
   imobiliaria: ["imobiliaria"],
   praca: ["cidade do empreendimento", "praca/loja", "praca", "loja"],
   dataEtapa: ["dt. inclusao etapa"],
+  dataHistorico: ["data historico", "dt. historico"],
   inclusao: ["data inclusao", "dt. inclusao"],
   financiamento: ["financiamento negociado", "financiamento"],
   renda: ["renda familiar", "renda"],
@@ -110,6 +128,7 @@ const NOMES: Record<Coluna, string> = {
   imobiliaria: "Imobiliária",
   praca: "Praça",
   dataEtapa: "Dt. inclusão etapa",
+  dataHistorico: "Data histórico",
   inclusao: "Data Inclusão",
   financiamento: "Financiamento",
   renda: "Renda",
@@ -126,6 +145,11 @@ const visivel = (v: unknown) => (v === null || v === undefined ? "" : String(v).
 const texto = (v: unknown) => visivel(v).replace(/\s+/g, " ").trim();
 /** Observação mantém as quebras de linha. */
 const paragrafo = (v: unknown) => visivel(v).replace(/\r\n?/g, "\n").trim();
+/**
+ * O "Número" da pasta como identidade: sem espaço nenhum (comum ou sem quebra, como o que vem antes do
+ * "A0000…" em algumas abas) e em maiúsculas.
+ */
+export const normalizarNumero = (v: unknown) => visivel(v).replace(/\s+/g, "").toUpperCase();
 /** NFKD: "1º" vira "1o". */
 const titulo = (v: unknown) => normalize(texto(v).normalize("NFKD"));
 
@@ -209,8 +233,11 @@ function mapearColunas(cabecalho: unknown[]): Partial<Record<Coluna, number>> {
   return mapa;
 }
 
-/** null = a matriz não tem um cabeçalho com Etapa e Cliente nas primeiras linhas. */
-export function lerMatriz(matriz: unknown[][]): Leitura | null {
+/**
+ * null = a matriz não tem um cabeçalho com Etapa e Cliente nas primeiras linhas.
+ * `aba` (o nome da aba do Excel) vai em cada linha como `abasPresentes`.
+ */
+export function lerMatriz(matriz: unknown[][], aba?: string): Leitura | null {
   let inicio = -1;
   let mapa: Partial<Record<Coluna, number>> = {};
   for (let i = 0; i < Math.min(matriz.length, 15); i++) {
@@ -231,14 +258,15 @@ export function lerMatriz(matriz: unknown[][]): Leitura | null {
     const valor = (c: Coluna) => (mapa[c] === undefined ? "" : linha[mapa[c]!]);
     const cliente = texto(valor("cliente"));
     const etapa = etapaDaCelula(valor("etapa"));
-    if (!cliente) ignoradas.push({ linha: i + 1, motivo: "sem nome do cliente" });
-    else if (!etapa) ignoradas.push({ linha: i + 1, motivo: `etapa não reconhecida: "${texto(valor("etapa")) || "vazia"}"` });
+    const onde = aba ? { aba } : {};
+    if (!cliente) ignoradas.push({ linha: i + 1, motivo: "sem nome do cliente", ...onde });
+    else if (!etapa) ignoradas.push({ linha: i + 1, motivo: `etapa não reconhecida: "${texto(valor("etapa")) || "vazia"}"`, ...onde });
     else {
       const bloco = texto(valor("bloco"));
       const unidade = texto(valor("unidade"));
       linhas.push({
         ...etapa,
-        numero: texto(valor("numero")),
+        numero: normalizarNumero(valor("numero")),
         cliente,
         empreendimento: texto(valor("empreendimento")),
         unidade: [bloco && (/bloco|torre|quadra/i.test(bloco) ? bloco : `Bloco ${bloco}`), unidade].filter(Boolean).join(" - "),
@@ -252,12 +280,85 @@ export function lerMatriz(matriz: unknown[][]): Leitura | null {
         avaliacao: lerValor(valor("avaliacao")),
         dataInclusao: lerData(valor("inclusao")),
         dataEtapa: lerData(valor("dataEtapa")),
+        ...(aba ? { abasPresentes: [aba] } : {}),
+        ...(mapa.dataHistorico !== undefined ? { dataHistorico: lerData(valor("dataHistorico")) } : {}),
       });
     }
   }
   const reconhecidas = (Object.keys(EXATOS) as Coluna[]).filter((c) => mapa[c] !== undefined).map((c) => ({ campo: NOMES[c], titulo: texto(matriz[inicio][mapa[c]!]) }));
   const ausentes = OPCIONAIS.filter((c) => mapa[c] === undefined && !(c === "corretor" && mapa.imobiliaria !== undefined)).map((c) => NOMES[c]);
-  return { linhas, ignoradas, reconhecidas, ausentes };
+  return { linhas, ignoradas, reconhecidas, ausentes, abas: aba ? [{ nome: aba, linhas: linhas.length }] : [], linhasBrutas: linhas.length };
+}
+
+/** Uma leitura de aba única (CSV): uma linha por pasta, com a contagem antes de juntar. */
+export const unificarLeitura = (leitura: Leitura): Leitura => ({ ...leitura, linhas: consolidarLinhas(leitura.linhas).linhas, linhasBrutas: leitura.linhas.length });
+
+/** Quando a linha foi atualizada pela última vez: a mais tardia entre "Data histórico" e "Dt. inclusão etapa". */
+const recencia = (l: LinhaImportada) => [l.dataHistorico, l.dataEtapa].filter((d): d is string => !!d).sort().pop() ?? "";
+
+/** Campos que a ocorrência vencedora herda das outras quando vêm vazios nela. */
+const HERDAVEIS = ["numero", "empreendimento", "unidade", "corretor", "imobiliaria", "praca", "financiamento", "renda", "avaliacao", "dataInclusao"] as const;
+
+/**
+ * Junta as linhas da mesma pasta (mesmo `chavePasta`) em uma só, para o cliente nunca aparecer duas
+ * vezes. Vale a ocorrência de data mais recente; empatou, a que vem depois (a última aba). Campos vazios
+ * nela são preenchidos pelas outras ocorrências; observação e motivo ficam os dela. `abasPresentes`
+ * reúne todas as abas em que a pasta apareceu. A ordem é a da primeira aparição de cada pasta.
+ */
+export function consolidarLinhas(linhas: LinhaImportada[]): { linhas: LinhaImportada[]; repetidasEntreAbas: number } {
+  const grupos = new Map<string, LinhaImportada[]>();
+  for (const l of linhas) {
+    const chave = chaveDaLinha(l);
+    grupos.set(chave, [...(grupos.get(chave) ?? []), l]);
+  }
+  let repetidasEntreAbas = 0;
+  const unicas = [...grupos.values()].map((ocorrencias) => {
+    // Ordenação estável: em empate, a última da lista fica por último e vence.
+    const porRecencia = ocorrencias.map((l, i) => ({ l, i })).sort((a, b) => recencia(a.l).localeCompare(recencia(b.l)) || a.i - b.i).map((x) => x.l);
+    const vencedora = porRecencia[porRecencia.length - 1];
+    const abas = [...new Set(ocorrencias.flatMap((l) => l.abasPresentes ?? []))];
+    if (abas.length > 1) repetidasEntreAbas++;
+    const { dataHistorico: _descartada, ...resto } = vencedora;
+    const unica: LinhaImportada = { ...resto };
+    for (const campo of HERDAVEIS) {
+      if (unica[campo] === "" || unica[campo] === null || unica[campo] === undefined) {
+        const doutra = [...porRecencia].reverse().find((l) => l[campo] !== "" && l[campo] !== null && l[campo] !== undefined);
+        if (doutra) (unica as unknown as Record<string, unknown>)[campo] = doutra[campo];
+      }
+    }
+    if (abas.length) unica.abasPresentes = abas;
+    return unica;
+  });
+  return { linhas: unicas, repetidasEntreAbas };
+}
+
+/** A mesma identidade da pasta usada no banco (ver `chavePasta`), sem importar o módulo das pastas. */
+const chaveDaLinha = (l: Pick<LinhaImportada, "numero" | "cliente" | "empreendimento" | "unidade">) =>
+  l.numero
+    ? `numero|${normalizarNumero(l.numero)}`
+    : [l.cliente, l.empreendimento, l.unidade].map((t) => normalize(t).replace(/[^a-z0-9]+/g, " ").trim()).join("|");
+
+/**
+ * Lê todas as abas de um arquivo e entrega uma linha por pasta. Aba vazia, ou sem as colunas, entra em
+ * `abas` com 0 linhas. null = nenhuma aba tem cabeçalho com Etapa e Cliente.
+ */
+export function lerPlanilha(abas: { nome: string; matriz: unknown[][] }[]): Leitura | null {
+  const lidas = abas.map(({ nome, matriz }) => ({ nome: nome.trim() || "Aba", leitura: lerMatriz(matriz, nome.trim() || "Aba") }));
+  const validas = lidas.filter((a): a is { nome: string; leitura: Leitura } => !!a.leitura);
+  if (!validas.length) return null;
+  const brutas = validas.flatMap((a) => a.leitura.linhas);
+  const { linhas } = consolidarLinhas(brutas);
+  const reconhecidas = new Map<string, { campo: string; titulo: string }>();
+  for (const a of validas) for (const r of a.leitura.reconhecidas) if (!reconhecidas.has(r.campo)) reconhecidas.set(r.campo, r);
+  return {
+    linhas,
+    ignoradas: validas.flatMap((a) => a.leitura.ignoradas),
+    reconhecidas: [...reconhecidas.values()],
+    // Só falta de verdade o que nenhuma aba trouxe.
+    ausentes: validas[0].leitura.ausentes.filter((c) => !reconhecidas.has(c)),
+    abas: lidas.map((a) => ({ nome: a.nome, linhas: a.leitura?.linhas.length ?? 0 })),
+    linhasBrutas: brutas.length,
+  };
 }
 
 /** Confere o que chegou do navegador; null = linha inválida. */
@@ -268,11 +369,13 @@ export function limparLinha(bruto: unknown): LinhaImportada | null {
   const etapa = curto(d.etapa, 10);
   const cliente = curto(d.cliente);
   const etapaNome = curto(d.etapaNome, 120).replace(/\s+/g, " ");
+  // Nomes de aba: no máximo 40 abas, cada uma com até 40 caracteres, sem repetir.
+  const abas = [...new Set((Array.isArray(d.abasPresentes) ? d.abasPresentes : []).map((a) => curto(a, 40)).filter(Boolean))].slice(0, 40);
   if (!cliente || !(etapaDoCatalogo(etapa) || (CODIGO_DE_ETAPA.test(etapa) && etapaNome))) return null;
   return {
     etapa,
     ...(etapaNome && !etapaDaBase(etapa) ? { etapaNome } : {}),
-    numero: curto(d.numero, 60),
+    numero: normalizarNumero(curto(d.numero, 60)),
     cliente,
     empreendimento: curto(d.empreendimento),
     unidade: curto(d.unidade, 80),
@@ -285,5 +388,7 @@ export function limparLinha(bruto: unknown): LinhaImportada | null {
     avaliacao: numero(d.avaliacao),
     dataInclusao: lerData(curto(d.dataInclusao, 10)),
     dataEtapa: lerData(curto(d.dataEtapa, 10)),
+    ...(abas.length ? { abasPresentes: abas } : {}),
+    ...(d.dataHistorico !== undefined ? { dataHistorico: lerData(curto(d.dataHistorico, 10)) } : {}),
   };
 }

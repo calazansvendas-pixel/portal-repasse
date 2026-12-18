@@ -19,7 +19,7 @@ import {
   type ResumoExclusao,
   type Selecionada,
 } from "@/lib/kanban/lotes";
-import type { LinhaImportada } from "@/lib/kanban/planilha";
+import { consolidarLinhas, type LinhaImportada, type ResumoDaAba } from "@/lib/kanban/planilha";
 import { motivoDaNovidade, motivoDoRetorno } from "@/lib/kanban/espera";
 import { decidirIA, hashConteudo } from "@/lib/kanban/iaCard";
 import { dispararPorDias } from "@/lib/server/gatilhoDias";
@@ -36,6 +36,17 @@ export interface ResumoImportacao {
   regrasSugeridas: string[];
   /** Cards com novidade, marcados para a IA preparar. */
   pendentesIA: string[];
+  /** Abas do arquivo (0 em CSV), linhas aproveitadas, pastas diferentes e as que estavam em mais de uma aba. */
+  abasLidas: number;
+  linhasBrutas: number;
+  pastasUnicas: number;
+  repetidasEntreAbas: number;
+}
+
+/** O que a leitura do arquivo contou antes de juntar as pastas repetidas. */
+export interface ContagemDaLeitura {
+  abas?: ResumoDaAba[];
+  linhasBrutas?: number;
 }
 
 export const idDaPasta = (linha: LinhaImportada) => createHash("sha256").update(chavePasta(linha)).digest("hex").slice(0, 40);
@@ -49,8 +60,12 @@ export async function listarPastas(db: Firestore): Promise<PastaOperacional[]> {
   });
 }
 
-// A mesma pasta repetida no arquivo vale uma vez (a última linha).
-const semRepetidas = (linhas: LinhaImportada[]) => [...new Map(linhas.map((l) => [idDaPasta(l), l])).entries()];
+// A mesma pasta repetida no arquivo (na mesma aba ou em abas diferentes) vira uma só: vale a ocorrência
+// de data mais recente e `abasPresentes` guarda todas as abas por onde ela passou.
+const semRepetidas = (linhas: LinhaImportada[]) => {
+  const { linhas: unicas, repetidasEntreAbas } = consolidarLinhas(linhas);
+  return { unicas: unicas.map((l) => [idDaPasta(l), l] as [string, LinhaImportada]), repetidasEntreAbas };
+};
 
 export interface ItemPrevia {
   linha: LinhaImportada;
@@ -69,7 +84,7 @@ export async function etapasNovas(db: Firestore, linhas: LinhaImportada[]): Prom
 
 /** Compara a planilha com o que já está no banco. Só lê. */
 export async function conferirImportacao(db: Firestore, linhas: LinhaImportada[]): Promise<ItemPrevia[]> {
-  const unicas = semRepetidas(linhas);
+  const { unicas } = semRepetidas(linhas);
   const colecao = db.collection(COLECAO_PASTAS);
   const itens: ItemPrevia[] = [];
   for (let i = 0; i < unicas.length; i += 300) {
@@ -88,11 +103,25 @@ export async function importarPastas(
   linhas: LinhaImportada[],
   nomeArquivo: string,
   autor: Autor,
-  agora: string
+  agora: string,
+  leitura: ContagemDaLeitura = {}
 ): Promise<ResumoImportacao> {
-  const unicas = semRepetidas(linhas);
+  const { unicas, repetidasEntreAbas } = semRepetidas(linhas);
   const importId = `${agora.replace(/\D/g, "").slice(0, 14)}-${randomBytes(4).toString("hex")}`;
-  const resumo: ResumoImportacao = { importId, novas: 0, atualizadas: 0, mudaramDeEtapa: 0, regrasSugeridas: [], pendentesIA: [] };
+  // A contagem de linhas vem do navegador: nunca é menor que o que chegou.
+  const linhasBrutas = Math.max(leitura.linhasBrutas ?? 0, linhas.length);
+  const resumo: ResumoImportacao = {
+    importId,
+    novas: 0,
+    atualizadas: 0,
+    mudaramDeEtapa: 0,
+    regrasSugeridas: [],
+    pendentesIA: [],
+    abasLidas: leitura.abas?.length ?? 0,
+    linhasBrutas,
+    pastasUnicas: unicas.length,
+    repetidasEntreAbas,
+  };
   const colecao = db.collection(COLECAO_PASTAS);
   // O lote é registrado antes das pastas: se a gravação parar no meio, ele ainda pode ser excluído.
   const refLote = db.collection(COLECAO_LOTES).doc(importId);
@@ -101,9 +130,11 @@ export async function importarPastas(
     nomeArquivo,
     dataHoraImportacao: agora,
     importadoPorNome: autor.nome ?? "",
-    totalLinhas: linhas.length,
+    totalLinhas: linhasBrutas,
     pastasCriadas: 0,
     pastasAtualizadas: 0,
+    ...(leitura.abas?.length ? { abas: leitura.abas } : {}),
+    ...(leitura.abas?.length ? { linhasBrutas, pastasUnicas: unicas.length, repetidasEntreAbas } : {}),
   };
   await refLote.set(registro);
   // A regra de uma etapa nova é gravada antes das pastas: nenhuma fica numa etapa sem cadastro.

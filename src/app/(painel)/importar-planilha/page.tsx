@@ -51,7 +51,7 @@ export default function ImportarPlanilhaPage() {
     setErro(null);
     setOcupado("gravando");
     try {
-      const resumo = await importar(planilha.nomeArquivo, planilha.leitura.linhas);
+      const resumo = await importar(planilha.nomeArquivo, planilha.leitura.linhas, { abas: planilha.leitura.abas, linhasBrutas: planilha.leitura.linhasBrutas });
       setResultado(resumo);
       setPlanilha(null);
       // Sem esperar: a importação já terminou.

@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
     if (auth instanceof NextResponse) return auth;
     const pedido = await lerPlanilhaEnviada(req);
     if (pedido instanceof NextResponse) return pedido;
-    const resumo = await importarPastas(getAdminDb(), pedido.linhas, pedido.nomeArquivo, auth, new Date().toISOString());
+    const resumo = await importarPastas(getAdminDb(), pedido.linhas, pedido.nomeArquivo, auth, new Date().toISOString(), pedido.leitura);
     return NextResponse.json({ resumo });
   } catch (error) {
     return respostaDeErro("kanban/POST", error);

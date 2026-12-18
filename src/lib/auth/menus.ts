@@ -22,6 +22,7 @@ import type { Role, UserProfile } from "@/lib/types";
 export const MENUS = [
   { id: "fila_kanban", nome: "Fila Kanban", curto: "Ver Kanban", rota: "/fila-kanban" },
   { id: "importar_planilha", nome: "Importar Planilha", curto: "Importar Planilha", rota: "/importar-planilha" },
+  { id: "relatorios", nome: "Relatórios", curto: "Ver Relatórios", rota: "/relatorios" },
   { id: "painel_admin", nome: "Painel do Administrador", curto: "Ver Painel Admin", rota: "/painel-administrador" },
   { id: "painel_etapas", nome: "Painel das 26 Etapas", curto: "Ver 26 Etapas", rota: "/painel-administrador/26-etapas" },
 ] as const;
@@ -52,6 +53,8 @@ export function motivoIndisponivel(menu: MenuId, role: Role | null | undefined, 
   if (menu === "painel_admin") return permissoes.gerenciarUsuarios ? null : 'Precisa da permissão "Usuários"';
   if (menu === "fila_kanban") return ehDaOperacao(role) ? null : "Só para a equipe interna";
   if (menu === "importar_planilha") return podeImportar(role) ? null : "Só para Gerência, Coordenação e Análise";
+  // O relatório compara as planilhas importadas: fica com quem as importa.
+  if (menu === "relatorios") return podeImportar(role) ? null : "Só para Gerência, Coordenação e Análise";
   return role === "gerencia" || role === "coordenador" ? null : "Só para Administração, Gerência e Coordenação";
 }
 
@@ -59,6 +62,7 @@ function padraoDeFabrica(role: Role | null | undefined, permissoes: Permissoes):
   return {
     fila_kanban: ehDaOperacao(role),
     importar_planilha: podeImportar(role),
+    relatorios: podeImportar(role),
     painel_admin: permissoes.gerenciarUsuarios,
     painel_etapas: role === "gerencia" || role === "coordenador",
   };

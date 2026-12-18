@@ -13,7 +13,7 @@ import type { EstadoPasta } from "@/lib/kanban/lotes";
 import type { MensagemEnviada } from "@/lib/types";
 import type { Conclusao } from "@/lib/kanban/situacao";
 import type { MotivoRetorno, NotaOperacional, StatusOperacional } from "@/lib/kanban/espera";
-import type { LinhaImportada } from "@/lib/kanban/planilha";
+import { normalizarNumero, type LinhaImportada } from "@/lib/kanban/planilha";
 import { PARAMETROS_PADRAO, reais, type Parametros } from "@/lib/parametros";
 import { montarMensagem, pracaDaPasta, responsavelPadrao, rotearPasta } from "@/lib/services/taskRouter";
 import { normalize } from "@/lib/utils/texto";
@@ -95,7 +95,7 @@ export interface PastaOperacional extends LinhaImportada {
  */
 export const chavePasta = (p: Pick<LinhaImportada, "cliente" | "empreendimento" | "unidade"> & { numero?: string }) =>
   p.numero
-    ? `numero|${p.numero.trim()}`
+    ? `numero|${normalizarNumero(p.numero)}`
     : [p.cliente, p.empreendimento, p.unidade].map((t) => normalize(t).replace(/[^a-z0-9]+/g, " ").trim()).join("|");
 
 /** No card o cliente ainda não fechou compra: a mensagem não cita empreendimento nem unidade. */

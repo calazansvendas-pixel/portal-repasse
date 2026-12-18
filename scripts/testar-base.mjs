@@ -71,7 +71,7 @@ conferir("e-mail do Dono sem confirmação não ganha exceção", !contaLiberada
 
 const { MENUS, menusVisiveis, primeiraRota, menuDaRota, calcularMenus } = lib("auth/menus");
 const dono = { cargo: "dono", role: "gerencia" };
-conferir("menus na ordem pedida", MENUS.map((m) => m.rota).join(",") === "/fila-kanban,/importar-planilha,/painel-administrador,/painel-administrador/26-etapas");
+conferir("menus na ordem pedida", MENUS.map((m) => m.rota).join(",") === "/fila-kanban,/importar-planilha,/relatorios,/painel-administrador,/painel-administrador/26-etapas");
 const veImportar = (role) => menusVisiveis({ role, menusPermitidos: { importar_planilha: true } }).some((m) => m.id === "importar_planilha");
 conferir("gerência, coordenação e análise importam", ["gerencia", "coordenador", "analista"].every(veImportar));
 conferir("assistente e corretor não importam, nem com a chave ligada", !veImportar("assistente") && !veImportar("corretor"));
@@ -83,14 +83,17 @@ conferir("corretor não tem menu, nem o Kanban", primeiraRota({ role: "corretor"
 conferir("permissão individual libera o painel", calcularMenus({ role: "assistente", permissoesIndividuais: { gerenciarUsuarios: true } }).painel_admin);
 conferir(
   "menus antigos gravados no perfil não reaparecem",
-  menusVisiveis({ ...dono, menusEfetivos: { painel: true, auditoria: true, organograma: true } }).length === 4
+  menusVisiveis({ ...dono, menusEfetivos: { painel: true, auditoria: true, organograma: true } }).length === 5
 );
 const bloqueadoNoBanco = { permissoesEfetivas: { gerenciarUsuarios: false }, menusEfetivos: { painel_admin: false }, menusPermitidos: { painel_admin: false } };
 conferir("gerente entra mesmo com bloqueio gravado", menusVisiveis({ cargo: "gerente_vendas_externo", role: "gerencia", ...bloqueadoNoBanco }).some((m) => m.id === "painel_admin"));
 conferir("gerência legada entra", menusVisiveis({ role: "gerencia", ...bloqueadoNoBanco }).some((m) => m.id === "painel_admin"));
 conferir("e-mail do Dono entra com qualquer cargo", menusVisiveis({ email: EMAIL_DONO, role: "assistente", ...bloqueadoNoBanco }).some((m) => m.id === "painel_admin"));
 const coordenador = { cargo: "coordenador_vendas", role: "coordenador" };
-conferir("coordenador vê Kanban, importação e 26 etapas", menusVisiveis(coordenador).map((m) => m.id).join(",") === "fila_kanban,importar_planilha,painel_etapas");
+conferir("coordenador vê Kanban, importação e 26 etapas", menusVisiveis(coordenador).map((m) => m.id).join(",") === "fila_kanban,importar_planilha,relatorios,painel_etapas");
+const veRelatorio = (role) => menusVisiveis({ role, menusPermitidos: { relatorios: true } }).some((m) => m.id === "relatorios");
+conferir("Relatórios: gerência, coordenação e análise veem; assistente e corretor não, nem com a chave ligada", ["gerencia", "coordenador", "analista"].every(veRelatorio) && !veRelatorio("assistente") && !veRelatorio("corretor"));
+conferir("rota de relatórios é protegida pelo menu próprio", menuDaRota("/relatorios").id === "relatorios");
 conferir(
   "assistente só tem o Kanban",
   menusVisiveis({ cargo: "assistente_vendas", role: "assistente", menusPermitidos: { painel_etapas: true } }).map((m) => m.id).join(",") === "fila_kanban"
@@ -1728,6 +1731,128 @@ conferir("resumo do WhatsApp usa negrito e o completo traz as fichas", textoWhat
   for (let i = 0; i <= TENTATIVAS_POR_JANELA; i++) feitas.push(await tentar("10.0.0.1", 1000 + i));
   conferir("passa do limite e é barrado; outro IP segue", feitas.filter(Boolean).length === TENTATIVAS_POR_JANELA && feitas.at(-1) === false && (await tentar("10.0.0.2", 2000)));
   conferir("a janela seguinte libera de novo, e o IP não fica em claro", (await tentar("10.0.0.1", 1000 + JANELA_MS)) && !JSON.stringify([...db.docs]).includes("10.0.0"));
+}
+
+// ---------------------------------------------------------------------------- importação multi-abas e relatório
+{
+  const { lerPlanilha, consolidarLinhas, normalizarNumero, limparLinha: limpar, lerMatriz: ler } = lib("kanban/planilha");
+  const { chavePasta } = lib("kanban/pastas");
+  const { importarPastas: importar, idDaPasta: idDe } = lib("server/pastas");
+  const { montarRelatorio } = lib("server/relatorios");
+  const { resumoPorAba, pastasEmVariasAbas, filtrarPastas, distribuicaoUnica, compararLotes } = lib("kanban/relatorios");
+  const gestor = { uid: "g", nome: "Gestor" };
+
+  // Número: sem espaço comum nem sem quebra, em maiúsculas.
+  conferir("Número perde espaços e \\u00A0 e vai para maiúsculas", normalizarNumero("\u00a0 a0001\u00a0 ") === "A0001" && normalizarNumero("A0002") === "A0002");
+  conferir(
+    "a chave da pasta é a mesma com \\u00A0, espaços e caixa diferentes",
+    chavePasta({ numero: "\u00a0A0001 ", cliente: "x", empreendimento: "", unidade: "" }) === chavePasta({ numero: "a0001", cliente: "y", empreendimento: "", unidade: "" })
+  );
+  conferir("o servidor também normaliza o Número que chega", limpar({ etapa: "0.01", cliente: "Ana", numero: "\u00a0a0009\u00a0" })?.numero === "A0009");
+
+  const linha = (numero, etapa, cliente, dtEtapa, praca = "Serra") => [numero, "FASE ÚNICA", "x", "0.01", etapa, cliente, "", "VISTA DOS COLIBRIS", praca, "", "101", "Imob X", "01/10/2026", dtEtapa, "MCMV", "R$ 5.500,00", "", ""];
+  const aba = (...linhas) => XLSX.utils.aoa_to_sheet([PORTAL, ...linhas]);
+  const livroMulti = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(livroMulti, aba(linha("A0001", "0.01", "Ana Multi", "01/12/2026"), linha("\u00a0A0002", "0.01", "Bia Multi", "02/12/2026", "Vitória")), "0.01");
+  XLSX.utils.book_append_sheet(livroMulti, aba(linha("\u00a0A0001 ", "0.99", "Ana Multi", "05/12/2026")), "0.99");
+  XLSX.utils.book_append_sheet(livroMulti, aba(linha("a0003", "2.05", "Caio Multi", "03/12/2026")), "2.05");
+  XLSX.utils.book_append_sheet(livroMulti, XLSX.utils.aoa_to_sheet([]), "9.01");
+  const bytesMulti = XLSX.write(livroMulti, { type: "buffer", bookType: "xlsx" });
+  const multi = await lerArquivo({ name: "todas.xlsx", arrayBuffer: async () => bytesMulti });
+  conferir("lê todas as abas, inclusive a vazia (0 linhas)", multi.abas.map((a) => `${a.nome}:${a.linhas}`).join(",") === "0.01:2,0.99:1,2.05:1,9.01:0");
+  conferir("conta as linhas brutas e as pastas únicas", multi.linhasBrutas === 4 && multi.linhas.length === 3);
+  const ana = multi.linhas.find((l) => l.numero === "A0001");
+  conferir("a pasta em duas abas vira uma só, com a ocorrência mais recente", ana.etapa === "0.99" && ana.dataEtapa === "2026-12-05" && ana.abasPresentes.join(",") === "0.01,0.99");
+  conferir("Número com \\u00A0 e minúsculas chega limpo", multi.linhas.map((l) => l.numero).join(",") === "A0001,A0002,A0003");
+  conferir("pasta de uma aba só guarda só essa aba", multi.linhas.find((l) => l.numero === "A0003").abasPresentes.join(",") === "2.05");
+
+  const empate = consolidarLinhas([
+    { ...ana, etapa: "0.01", dataEtapa: "2026-12-05", abasPresentes: ["0.01"], observacao: "da primeira" },
+    { ...ana, etapa: "0.99", dataEtapa: "2026-12-05", abasPresentes: ["0.99"], observacao: "da segunda" },
+  ]);
+  conferir("empate de data: vale a última aba", empate.linhas.length === 1 && empate.linhas[0].etapa === "0.99" && empate.repetidasEntreAbas === 1);
+  const maisNova = consolidarLinhas([
+    { ...ana, etapa: "0.99", dataEtapa: "2026-12-09", abasPresentes: ["0.99"] },
+    { ...ana, etapa: "0.01", dataEtapa: "2026-12-01", abasPresentes: ["0.01"] },
+  ]).linhas[0];
+  conferir("a data mais recente vence mesmo vindo antes", maisNova.etapa === "0.99" && maisNova.abasPresentes.join(",") === "0.99,0.01");
+  const histo = consolidarLinhas([
+    { ...ana, etapa: "0.01", dataEtapa: null, dataHistorico: "2026-12-08", abasPresentes: ["0.01"] },
+    { ...ana, etapa: "0.99", dataEtapa: null, dataHistorico: "2026-12-02", abasPresentes: ["0.99"] },
+  ]).linhas[0];
+  conferir("sem data da etapa, a Data histórico desempata e não é gravada", histo.etapa === "0.01" && !("dataHistorico" in histo));
+  conferir("a repetição dentro da mesma aba também vira uma só", consolidarLinhas([ana, { ...ana, observacao: "outra" }]).linhas.length === 1);
+
+  // Aba única e CSV seguem como antes.
+  const livroUnico = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(livroUnico, aba(linha("A0007", "0.01", "Unica", "01/12/2026")), "Planilha1");
+  const unico = await lerArquivo({ name: "unica.xlsx", arrayBuffer: async () => XLSX.write(livroUnico, { type: "buffer", bookType: "xlsx" }) });
+  conferir("planilha de aba única lê normalmente", unico.linhas.length === 1 && unico.abas.length === 1 && unico.linhasBrutas === 1);
+  const csvDuplo = Buffer.from([PORTAL, linha("A0007", "0.01", "Csv", "01/12/2026"), linha("a0007", "0.99", "Csv", "04/12/2026")].map((l) => l.join(";")).join("\r\n"), "latin1");
+  const doCsvDuplo = await lerArquivo({ name: "dupla.csv", arrayBuffer: async () => csvDuplo });
+  conferir("CSV continua sem abas e junta a pasta repetida", doCsvDuplo.abas.length === 0 && doCsvDuplo.linhasBrutas === 2 && doCsvDuplo.linhas.length === 1 && doCsvDuplo.linhas[0].etapa === "0.99" && !doCsvDuplo.linhas[0].abasPresentes);
+  conferir("aba sem as colunas entra com 0 e as outras seguem", lerPlanilha([{ nome: "Resumo", matriz: [["a"], ["b"]] }, { nome: "0.01", matriz: [PORTAL, linha("A1", "0.01", "Z", "01/12/2026")] }]).abas.map((a) => `${a.nome}:${a.linhas}`).join(",") === "Resumo:0,0.01:1");
+  conferir("nenhuma aba reconhecida continua sendo recusada", lerPlanilha([{ nome: "x", matriz: [["a"]] }]) === null && ler([["a"]]) === null);
+
+  // Importação: um card por pasta, o que já existia é atualizado e nada do que as pessoas escreveram se perde.
+  const db = bancoDaFila();
+  const idAna = idDe(ana);
+  db.docs.set(`pastas_operacionais/${idAna}`, {
+    ...ana,
+    id: undefined,
+    etapa: "0.01",
+    etapaDesde: "2026-11-20T15:00:00.000Z",
+    criadoEm: "2026-11-20T15:00:00.000Z",
+    atualizadoEm: "2026-11-20T15:00:00.000Z",
+    abasPresentes: undefined,
+    historicoImportacoes: [{ dataHora: "2026-11-20T15:00:00.000Z", nomeArquivo: "velha.xlsx", etapa: "0.01", observacao: "" }],
+    checklist: { documentos: ["rg"] },
+    notasOperacionais: [{ id: "n1", texto: "Liguei", criadoEm: "2026-11-21T12:00:00.000Z", autorNome: "Ana" }],
+    totalMensagensEnviadas: 2,
+  });
+  const r = await importar(db, multi.linhas, "todas.xlsx", gestor, "2026-12-06T12:00:00.000Z", { abas: multi.abas, linhasBrutas: multi.linhasBrutas });
+  const pastasGravadas = [...db.docs.keys()].filter((c) => c.startsWith("pastas_operacionais/") && c.split("/").length === 2);
+  conferir("sem duplicar: 3 pastas, 2 novas e 1 atualizada", pastasGravadas.length === 3 && r.novas === 2 && r.atualizadas === 1 && r.pastasUnicas === 3);
+  conferir("o resultado conta abas, linhas brutas e repetidas entre abas", r.abasLidas === 4 && r.linhasBrutas === 4 && r.repetidasEntreAbas === 1);
+  const atual = db.docs.get(`pastas_operacionais/${idAna}`);
+  conferir("a pasta existente guarda a lista de abas e a etapa nova", atual.abasPresentes.join(",") === "0.01,0.99" && atual.etapa === "0.99");
+  conferir("histórico, notas, checklist e mensagens enviadas são mantidos", atual.historicoImportacoes.length === 2 && atual.notasOperacionais.length === 1 && atual.checklist.documentos[0] === "rg" && atual.totalMensagensEnviadas === 2);
+  const lote = db.docs.get(`lotes_importacao/${r.importId}`);
+  conferir("o lote guarda as abas (a vazia com 0) e as contagens", lote.abas.find((a) => a.nome === "9.01").linhas === 0 && lote.abas.length === 4 && lote.totalLinhas === 4 && lote.pastasUnicas === 3 && lote.repetidasEntreAbas === 1);
+  const bruto = await importar(db, [{ ...ana, abasPresentes: ["0.01"], etapa: "0.01", dataEtapa: "2026-12-01" }, { ...ana, abasPresentes: ["2.05"], etapa: "2.05", dataEtapa: "2026-12-07" }], "bruto.xlsx", gestor, "2026-12-07T12:00:00.000Z");
+  conferir("o servidor também junta as repetidas se vierem soltas", bruto.pastasUnicas === 1 && bruto.repetidasEntreAbas === 1 && db.docs.get(`pastas_operacionais/${idAna}`).abasPresentes.join(",") === "0.01,2.05");
+  await importar(db, [{ ...ana, abasPresentes: ["0.99"] }], "csv.csv", gestor, "2026-12-07T13:00:00.000Z");
+  conferir("lote antigo, sem abas, é registrado sem o detalhe", !("abas" in db.docs.get(`lotes_importacao/${bruto.importId}`)) && !("abas" in [...db.docs].filter(([c]) => c.startsWith("lotes_importacao/")).at(-1)[1]));
+
+  // Relatório.
+  const db2 = bancoDaFila();
+  const lote1 = await importar(db2, multi.linhas, "todas.xlsx", gestor, "2026-12-06T12:00:00.000Z", { abas: multi.abas, linhasBrutas: multi.linhasBrutas });
+  const segunda = [
+    { ...multi.linhas.find((l) => l.numero === "A0001"), abasPresentes: ["0.99"] },
+    { ...multi.linhas.find((l) => l.numero === "A0002"), etapa: "0.04", dataEtapa: "2026-12-09", abasPresentes: ["0.04"] },
+    { ...multi.linhas.find((l) => l.numero === "A0003"), numero: "A0004", cliente: "Duda Multi", abasPresentes: ["2.05"] },
+  ];
+  const lote2 = await importar(db2, segunda, "segunda.xlsx", gestor, "2026-12-12T12:00:00.000Z", { abas: [{ nome: "0.99", linhas: 1 }, { nome: "0.04", linhas: 1 }, { nome: "2.05", linhas: 1 }], linhasBrutas: 3 });
+  const dados = await montarRelatorio(db2);
+  conferir("o relatório traz os lotes do mais novo para o mais antigo e todas as pastas", dados.lotes.map((l) => l.importId).join(",") === [lote2.importId, lote1.importId].join(",") && dados.pastas.length === 4);
+  const dadosLote1 = dados.lotes.find((l) => l.importId === lote1.importId);
+  const porAba = resumoPorAba(dadosLote1, dados.pastas);
+  const linhaDa = (nome) => porAba.find((a) => a.aba === nome);
+  conferir("resumo por aba: todas as abas, a vazia com 0", porAba.map((a) => a.aba).join(",") === "0.01,0.99,2.05,9.01" && linhaDa("9.01").linhas === 0 && linhaDa("9.01").pastas === 0 && linhaDa("9.01").permanecem === 0);
+  conferir("resumo por aba: quantas permanecem e quantas já andaram", linhaDa("0.01").linhas === 2 && linhaDa("0.01").pastas === 2 && linhaDa("0.01").permanecem === 0 && linhaDa("0.01").jaEmOutra === 2 && linhaDa("0.99").permanecem === 1 && linhaDa("2.05").permanecem === 1 && linhaDa("2.05").jaEmOutra === 0);
+  const varias = pastasEmVariasAbas(dados.pastas);
+  conferir("depois de um arquivo que trouxe cada pasta numa aba só, ninguém aparece em várias", varias.length === 0);
+  const emVarias = pastasEmVariasAbas(dados.pastas.map((p) => (p.numero === "A0001" ? { ...p, abasPresentes: ["0.01", "0.99"], praca: "Serra", responsavel: "Paulo" } : p)));
+  conferir("tabela nominal: número, proponente, praça, empreendimento, abas e etapa atual", emVarias.length === 1 && emVarias[0].numero === "A0001" && emVarias[0].cliente === "Ana Multi" && emVarias[0].empreendimento === "VISTA DOS COLIBRIS" && emVarias[0].abas.join(",") === "0.01,0.99" && emVarias[0].etapaAtual === "0.99");
+  conferir("filtros por aba, praça e responsável", filtrarPastas(emVarias, { aba: "0.99" }).length === 1 && filtrarPastas(emVarias, { aba: "2.05" }).length === 0 && filtrarPastas(emVarias, { praca: "Serra", responsavel: "Paulo" }).length === 1 && filtrarPastas(emVarias, { responsavel: "Outro" }).length === 0);
+  const unica = distribuicaoUnica(dados.pastas);
+  const soma = (l) => l.reduce((n, c) => n + c.total, 0);
+  conferir("distribuição única: cada pasta conta uma vez em etapa, cidade e responsável", unica.total === 4 && soma(unica.porEtapa) === 4 && soma(unica.porCidade) === 4 && soma(unica.porResponsavel) === 4);
+  const comp = compararLotes(dados.pastas, lote1.importId, lote2.importId);
+  conferir(
+    "comparativo entre lotes: novas, mudaram de etapa, saíram e mantidas",
+    comp.novas.map((m) => m.numero).join(",") === "A0004" && comp.mudaramDeEtapa.map((m) => `${m.numero}:${m.de}>${m.para}`).join(",") === "A0002:0.01>0.04" && comp.sairam.map((m) => m.numero).join(",") === "A0003" && comp.mantidas === 1
+  );
 }
 
 console.log(falhas ? `${falhas} FALHA(S) de ${total}` : `TUDO OK (${total} verificações)`);

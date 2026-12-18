@@ -33,7 +33,10 @@ interface Props {
 /** Resumo de conferência: mostra o que será feito antes de gravar. */
 export function Conferencia({ planilha: { nomeArquivo, leitura, itens, etapasNovas }, gravando, onConfirmar, onCancelar }: Props) {
   const quantas = (s: ItemPrevia["situacao"]) => itens.filter((i) => i.situacao === s).length;
-  const repetidas = leitura.linhas.length - itens.length;
+  // Uma linha por pasta: o que sobrou de repetição já foi juntado na leitura (e de novo no servidor).
+  const unificadas = Math.max(0, leitura.linhasBrutas - itens.length);
+  const emVariasAbas = leitura.linhas.filter((l) => (l.abasPresentes?.length ?? 0) > 1).length;
+  const abasLidas = leitura.abas.length || 1;
 
   return (
     <section className="surface-card overflow-hidden">
@@ -45,12 +48,40 @@ export function Conferencia({ planilha: { nomeArquivo, leitura, itens, etapasNov
 
         <Numeros
           itens={[
-            ["Pastas lidas", itens.length],
-            ["Novas", quantas("nova")],
-            ["Mudaram de etapa", quantas("mudou")],
+            ["Abas lidas", abasLidas],
+            ["Linhas brutas", leitura.linhasBrutas],
+            ["Pastas únicas consolidadas", itens.length],
+            ["Repetidas entre abas, unificadas", emVariasAbas],
+          ]}
+        />
+        <Numeros
+          itens={[
+            ["Cards a criar", quantas("nova")],
+            ["Cards a atualizar", quantas("mudou") + quantas("mesma")],
+            ["Mudam de etapa", quantas("mudou")],
             ["Mesma etapa (só observação)", quantas("mesma")],
           ]}
         />
+
+        {leitura.abas.length > 1 && (
+          <div>
+            <h3 className="section-label mb-2">Linhas por aba</h3>
+            <ul className="flex flex-wrap gap-2">
+              {leitura.abas.map((a) => (
+                <li
+                  key={a.nome}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs tabular-nums",
+                    a.linhas ? "border-morar-field bg-white text-ink-primary dark:border-white/15 dark:bg-white/5 dark:text-white" : "border-dashed border-morar-field text-ink-muted dark:border-white/15"
+                  )}
+                >
+                  <b>{a.nome}</b>
+                  <span>{a.linhas === 0 ? "vazia (0)" : a.linhas}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {etapasNovas.length > 0 && (
           <p role="status" className="rounded-md border border-status-info/30 bg-status-info/10 p-3 text-xs text-ink-primary dark:text-white">
@@ -59,16 +90,20 @@ export function Conferencia({ planilha: { nomeArquivo, leitura, itens, etapasNov
           </p>
         )}
 
-        {(leitura.ignoradas.length > 0 || repetidas > 0) && (
+        {(leitura.ignoradas.length > 0 || unificadas > 0) && (
           <div className="rounded-md border border-status-warning/40 bg-status-warning/10 p-3 text-xs text-ink-primary dark:text-white">
-            {repetidas > 0 && <p>{repetidas} linha(s) repetem uma pasta (mesmo cliente, empreendimento e unidade): vale a última.</p>}
+            {unificadas > 0 && (
+              <p>
+                {unificadas} linha(s) repetiam uma pasta (mesmo Número) e foram unificadas: vale a ocorrência de data mais recente, e o card mostra as abas por onde a pasta passou.
+              </p>
+            )}
             {leitura.ignoradas.length > 0 && (
               <>
                 <p className="font-semibold">{leitura.ignoradas.length} linha(s) ficarão de fora:</p>
                 <ul className="mt-1 list-inside list-disc">
                   {leitura.ignoradas.slice(0, 5).map((i) => (
-                    <li key={i.linha}>
-                      Linha {i.linha}: {i.motivo}
+                    <li key={`${i.aba ?? ""}-${i.linha}`}>
+                      {i.aba ? `Aba ${i.aba}, ` : ""}Linha {i.linha}: {i.motivo}
                     </li>
                   ))}
                 </ul>
@@ -101,10 +136,10 @@ export function Conferencia({ planilha: { nomeArquivo, leitura, itens, etapasNov
         <div>
           <h3 className="section-label mb-2">Prévia das linhas</h3>
           <div className="max-h-[420px] overflow-auto rounded-[8px] border border-morar-border dark:border-white/10">
-            <table className="w-full min-w-[640px] text-left text-xs">
+            <table className="w-full min-w-[720px] text-left text-xs">
               <thead className="sticky top-0 bg-morar-panel text-ink-secondary dark:bg-[#1B1E17] dark:text-white/70">
                 <tr>
-                  {["Situação", "Etapa", "Cliente", "Empreendimento / Unidade", "Observação"].map((t) => (
+                  {["Situação", "Etapa", "Cliente", "Empreendimento / Unidade", "Abas", "Observação"].map((t) => (
                     <th key={t} className="whitespace-nowrap px-3 py-2 font-semibold">
                       {t}
                     </th>
@@ -120,6 +155,7 @@ export function Conferencia({ planilha: { nomeArquivo, leitura, itens, etapasNov
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums">{situacao === "mudou" ? `${etapaAnterior} → ${linha.etapa}` : linha.etapa}</td>
                     <td className="px-3 py-2 font-medium">{linha.cliente}</td>
                     <td className="px-3 py-2">{[linha.empreendimento, linha.unidade].filter(Boolean).join(" · ") || "—"}</td>
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">{linha.abasPresentes?.join(", ") || "—"}</td>
                     <td className="max-w-[240px] truncate px-3 py-2 text-ink-secondary dark:text-white/70" title={linha.observacao}>
                       {linha.observacao || "—"}
                     </td>

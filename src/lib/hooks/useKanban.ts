@@ -9,10 +9,11 @@ import type { Feriado } from "@/lib/kanban/feriados";
 import type { EstadoDoAlerta } from "@/lib/kanban/loteVolume";
 import type { LoteImportacao, PastaComNotas, ResumoExclusao, Selecionada } from "@/lib/kanban/lotes";
 import type { PastaOperacional } from "@/lib/kanban/pastas";
-import type { LinhaImportada } from "@/lib/kanban/planilha";
+import type { LinhaImportada, ResumoDaAba } from "@/lib/kanban/planilha";
 import { prepararCards } from "@/lib/hooks/prepararCards";
 import type { Geracao, GeracaoDoLote } from "@/lib/server/iaCards";
 import type { ItemPrevia, ResumoImportacao } from "@/lib/server/pastas";
+import type { DadosDoRelatorio } from "@/lib/server/relatorios";
 import type { MensagemEnviada } from "@/lib/types";
 
 export interface DadosKanban {
@@ -57,10 +58,41 @@ export function useImportacao() {
   const chamar = useChamarKanban();
   const conferir = async (nomeArquivo: string, linhas: LinhaImportada[]): Promise<{ itens: ItemPrevia[]; etapasNovas: string[] }> =>
     chamar("/previa", "POST", { nomeArquivo, linhas });
-  const importar = async (nomeArquivo: string, linhas: LinhaImportada[]): Promise<ResumoImportacao> =>
-    (await chamar("", "POST", { nomeArquivo, linhas })).resumo;
+  /** `contagem`: abas e linhas brutas lidas, para o lote registrar o que cada aba trouxe. */
+  const importar = async (nomeArquivo: string, linhas: LinhaImportada[], contagem: { abas: ResumoDaAba[]; linhasBrutas: number }): Promise<ResumoImportacao> =>
+    (await chamar("", "POST", { nomeArquivo, linhas, ...contagem })).resumo;
   const preparar = (ids: string[], andamento: (preparadas: number) => void) => prepararCards(chamar, ids, andamento);
   return { conferir, importar, preparar };
+}
+
+/** Relatório comparativo entre abas e lotes (rota /api/relatorios). */
+export function useRelatorio() {
+  const { firebaseUser } = useAuth();
+  const [dados, setDados] = useState<DadosDoRelatorio | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [carregando, setCarregando] = useState(false);
+
+  const recarregar = useCallback(async () => {
+    if (!firebaseUser) return;
+    setCarregando(true);
+    try {
+      const res = await fetch("/api/relatorios", { cache: "no-store", headers: { Authorization: `Bearer ${await firebaseUser.getIdToken()}` } });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json) throw new Error(json?.erro ?? `Falha na solicitação (HTTP ${res.status}).`);
+      setDados(json);
+      setErro(null);
+    } catch (e) {
+      setErro(mensagemDe(e));
+    } finally {
+      setCarregando(false);
+    }
+  }, [firebaseUser]);
+
+  useEffect(() => {
+    recarregar();
+  }, [recarregar]);
+
+  return { dados, erro, carregando, recarregar };
 }
 
 /** Histórico de planilhas importadas. `versao` muda quando uma nova é gravada. */

@@ -1,7 +1,7 @@
 // Lotes de importação e a regra de "estado da pasta": a mesma conta serve para importar e para
 // desfazer uma planilha. Módulo puro: usado pelo servidor, pela tela e pelos testes.
 import type { Importacao, PastaOperacional } from "@/lib/kanban/pastas";
-import type { LinhaImportada } from "@/lib/kanban/planilha";
+import type { LinhaImportada, ResumoDaAba } from "@/lib/kanban/planilha";
 
 export const COLECAO_LOTES = "lotes_importacao";
 
@@ -13,6 +13,14 @@ export interface LoteImportacao {
   totalLinhas: number;
   pastasCriadas: number;
   pastasAtualizadas: number;
+  /** O que cada aba trouxe, com as vazias em 0. Ausente nos lotes anteriores à leitura de todas as abas. */
+  abas?: ResumoDaAba[];
+  /** Linhas aproveitadas somando as abas, antes de juntar a mesma pasta repetida. */
+  linhasBrutas?: number;
+  /** Pastas diferentes que o arquivo trouxe. */
+  pastasUnicas?: number;
+  /** Pastas que apareciam em mais de uma aba e viraram um só card. */
+  repetidasEntreAbas?: number;
 }
 
 export interface ResumoExclusao {
@@ -48,7 +56,7 @@ export type EstadoPasta = LinhaImportada & { etapaDesde: string; atualizadoEm: s
 
 const CAMPOS = [
   "etapa", "numero", "cliente", "empreendimento", "unidade", "corretor", "praca", "observacao", "motivo",
-  "financiamento", "renda", "avaliacao", "dataInclusao", "dataEtapa", "etapaDesde", "atualizadoEm",
+  "financiamento", "renda", "avaliacao", "dataInclusao", "dataEtapa", "abasPresentes", "etapaDesde", "atualizadoEm",
 ] as const;
 
 export const estadoDaPasta = (p: PastaOperacional | EstadoPasta): EstadoPasta =>
