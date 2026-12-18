@@ -7,8 +7,9 @@ import { respostaDeErro } from "@/lib/server/usuarios";
 export const runtime = "nodejs";
 
 /** Acrescenta uma nota. Não existe rota para editar nem apagar. */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     const corpo = (await req.json().catch(() => null)) as { texto?: unknown } | null;

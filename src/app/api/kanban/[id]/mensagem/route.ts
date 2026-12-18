@@ -14,8 +14,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Mensagem, orientação e itens gerados pela IA (ou pelas regras, se ela não responder), gravados no card. */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     if (!/^[a-f0-9]{40}$/.test(params.id)) return NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
@@ -37,8 +38,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 }
 
 /** O histórico de envios da pasta, lido só quando alguém abre o acordeão. */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     if (!/^[a-f0-9]{40}$/.test(params.id)) return NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
@@ -50,8 +52,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 }
 
 /** A tela avisa que a mensagem foi copiada: grava o evento e, no card, o texto copiado. */
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     if (!/^[a-f0-9]{40}$/.test(params.id)) return NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
@@ -79,8 +82,9 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 }
 
 /** "Mensagem Enviada": registra o texto exato no histórico da pasta e na auditoria. */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     if (!/^[a-f0-9]{40}$/.test(params.id)) return NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });

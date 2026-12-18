@@ -9,8 +9,9 @@ export const runtime = "nodejs";
 const naoEncontrado = () => NextResponse.json({ erro: "Item não encontrado nesta pasta." }, { status: 404 });
 
 /** Acrescenta um item ao checklist só deste card. */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     const corpo = (await req.json().catch(() => null)) as { texto?: unknown } | null;
@@ -26,8 +27,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 }
 
 /** Retira um item adicionado à mão. */
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     const corpo = (await req.json().catch(() => null)) as { item?: unknown } | null;

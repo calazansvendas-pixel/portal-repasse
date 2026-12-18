@@ -11,8 +11,9 @@ export const runtime = "nodejs";
 const naoEncontrado = () => NextResponse.json({ erro: "Este lote não está mais acima do limite. Atualize a página." }, { status: 404 });
 
 /** Mensagem consolidada do lote, pela IA (ou pelas regras, se ela não responder). */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     if (!ID_DE_ALERTA.test(params.id)) return naoEncontrado();
@@ -28,8 +29,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 }
 
 /** A tela avisa que a mensagem foi copiada. Só grava o evento. */
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     if (!ID_DE_ALERTA.test(params.id)) return naoEncontrado();

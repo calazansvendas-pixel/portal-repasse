@@ -12,8 +12,9 @@ const ID_LOTE = /^\d{14}-[a-f0-9]{8}$/;
 const naoEncontrada = () => NextResponse.json({ erro: "Importação não encontrada. Ela pode já ter sido excluída." }, { status: 404 });
 
 /** Antes de excluir: os cards com nota que a planilha alcança. */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req, "importar_planilha");
     if (auth instanceof NextResponse) return auth;
     const comNotas = ID_LOTE.test(params.id) ? await conferirExclusao(getAdminDb(), params.id) : null;
@@ -24,8 +25,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 }
 
 /** Desfaz uma planilha importada. `excluir`: os cards com nota a apagar, só para Dono ou Administrador. */
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req, "importar_planilha");
     if (auth instanceof NextResponse) return auth;
     // Sem corpo (ou corpo inválido), nenhum card com nota é apagado.

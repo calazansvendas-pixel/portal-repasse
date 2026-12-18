@@ -10,8 +10,9 @@ export const runtime = "nodejs";
 const naoEncontrado = () => NextResponse.json({ erro: "Este lote não está mais acima do limite. Atualize a página." }, { status: 404 });
 
 /** Registra a cobrança do lote e tira o card da fila ativa. */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     if (!ID_DE_ALERTA.test(params.id)) return naoEncontrado();
@@ -26,8 +27,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 }
 
 /** Traz o card de volta à fila antes do prazo. */
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     if (!ID_DE_ALERTA.test(params.id)) return naoEncontrado();

@@ -14,8 +14,9 @@ import type { UserProfile } from "@/lib/types";
 export const runtime = "nodejs";
 
 /** Aplica uma ação do painel (aprovar, pausar, editar, permissões...) sobre um usuário. */
-export async function PATCH(req: NextRequest, { params }: { params: { uid: string } }) {
+export async function PATCH(req: NextRequest, contexto: { params: Promise<{ uid: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autenticarGestor(req);
     if (auth instanceof NextResponse) return auth;
 

@@ -8,7 +8,7 @@ import { alterarEmpreendimento, excluirEmpreendimento } from "@/lib/server/empre
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Contexto = { params: { id: string } };
+type Contexto = { params: Promise<{ id: string }> };
 const naoEncontrado = () => NextResponse.json({ erro: "Empreendimento não encontrado." }, { status: 404 });
 
 async function autorizar(req: NextRequest, id: string) {
@@ -19,8 +19,9 @@ async function autorizar(req: NextRequest, id: string) {
 }
 
 /** Marcar / desmarcar como ativo e trocar a praça padrão. */
-export async function PATCH(req: NextRequest, { params }: Contexto) {
+export async function PATCH(req: NextRequest, contexto: Contexto) {
   try {
+    const params = await contexto.params;
     const auth = await autorizar(req, params.id);
     if (auth instanceof NextResponse) return auth;
     const body = ((await req.json().catch(() => null)) ?? {}) as { ativo?: unknown; praca?: unknown };
@@ -30,8 +31,9 @@ export async function PATCH(req: NextRequest, { params }: Contexto) {
   }
 }
 
-export async function DELETE(req: NextRequest, { params }: Contexto) {
+export async function DELETE(req: NextRequest, contexto: Contexto) {
   try {
+    const params = await contexto.params;
     const auth = await autorizar(req, params.id);
     if (auth instanceof NextResponse) return auth;
     return (await excluirEmpreendimento(getAdminDb(), params.id)) ? NextResponse.json({ ok: true }) : naoEncontrado();

@@ -9,8 +9,9 @@ export const runtime = "nodejs";
 const naoEncontrada = () => NextResponse.json({ erro: "Pasta não encontrada." }, { status: 404 });
 
 /** Marca a ação da pasta como feita. */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     if (!/^[a-f0-9]{40}$/.test(params.id)) return naoEncontrada();
@@ -25,8 +26,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 }
 
 /** Reabre a pasta para a fila. */
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     if (!/^[a-f0-9]{40}$/.test(params.id)) return naoEncontrada();

@@ -9,8 +9,9 @@ import { respostaDeErro } from "@/lib/server/usuarios";
 export const runtime = "nodejs";
 
 /** Grava os passos de uma etapa ou a baixa de um documento. */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, contexto: { params: Promise<{ id: string }> }) {
   try {
+    const params = await contexto.params;
     const auth = await autorizarKanban(req);
     if (auth instanceof NextResponse) return auth;
     const corpo = (await req.json().catch(() => null)) as { etapa?: unknown; marcados?: unknown; documento?: unknown; marcado?: unknown } | null;
