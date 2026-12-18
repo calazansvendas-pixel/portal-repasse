@@ -114,7 +114,3 @@ src/
 - **Subir o Next (15 ou 16), numa branch própria.** A linha 14.2 não recebe as correções dos alertas que o
   `npm audit` aponta no `next`, e o `firebase` 10 pede a troca de versão maior. Enquanto isso, o otimizador
   de imagens fica desligado (`next.config.mjs`).
-- **Retirar o array antigo do histórico de mensagens**, só depois que a produção (`main`) já ler a
-  subcoleção `mensagens_enviadas`:
-  `node scripts/backup-legado.mjs --colecoes=pastas_operacionais` e
-  `node scripts/migrar-mensagens-enviadas.mjs --apply --retirar-array`.
