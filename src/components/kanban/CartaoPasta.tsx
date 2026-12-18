@@ -107,6 +107,8 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
   // Edição à mão do texto, presa à situação em que foi feita.
   const [editado, setEditado] = useState<{ situacao: string; texto: string } | null>(null);
   const [envio, setEnvio] = useState<"nao" | "gravando" | "feito">("nao");
+  // Depois de "Mensagem Enviada": atalho para Aguardando Retorno. Só move com o clique.
+  const [sugerirAguardo, setSugerirAguardo] = useState(false);
 
   const aguardando = emEspera(pasta);
   // Venceu com o quadro aberto: já aparece como retorno, antes de o servidor gravar.
@@ -230,6 +232,7 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
     setEnvio(erro ? "nao" : "feito");
     if (erro) return avisar(`A mensagem foi copiada, mas o envio não foi registrado: ${erro}`);
     avisar("Copiada e registrada como enviada!", 3000, "info");
+    setSugerirAguardo(true);
     setTimeout(() => setEnvio("nao"), 3000);
   }
 
@@ -542,6 +545,24 @@ export function CartaoPasta({ pasta, regra, praca, responsavel, parametros, feri
             <p role="status" className="mt-1 text-[11px] font-semibold text-morar-primary dark:text-brand-300">
               Copiada e registrada como enviada!
             </p>
+          )}
+          {sugerirAguardo && !aguardando && !feita && (
+            <div role="status" className="mt-2 flex flex-col gap-2 rounded-md border border-morar-divider bg-morar-soft p-2 text-xs text-ink-primary dark:border-white/10 dark:bg-white/5 dark:text-white">
+              <p className="font-semibold">Colocar em Aguardando Retorno?</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn-primary min-h-[44px] px-3"
+                  disabled={salvando}
+                  onClick={async () => (await salvar(() => onAguardar(pasta.id, "Mensagem enviada ao corretor"))) && setSugerirAguardo(false)}
+                >
+                  {salvando ? "Salvando…" : "Sim, aguardar retorno"}
+                </button>
+                <Botao tom="editar" className="min-h-[44px] px-3" disabled={salvando} onClick={() => setSugerirAguardo(false)}>
+                  Agora não
+                </Botao>
+              </div>
+            </div>
           )}
           {perguntar && semMudanca && (
             <div role="status" className="mt-2 rounded-md border border-morar-divider bg-morar-soft p-2 text-xs text-ink-primary dark:border-white/10 dark:bg-white/5 dark:text-white">
